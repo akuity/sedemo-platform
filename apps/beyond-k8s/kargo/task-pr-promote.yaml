@@ -19,7 +19,7 @@ spec:
       checkout:
       - branch: main
         path: ./src
-      - commit: ${{ commitFrom( vars.repoURL ).ID }}
+      - commit: ${{ commitFrom( vars.repoURL, warehouse("app") ).ID }}
         path: ./cfg
 
   # The following three steps perform the GitOps/IaC configuration
@@ -33,7 +33,7 @@ spec:
       path: ./src/beyond-k8s/env/${{ ctx.stage }}/k8s/values.yaml
       updates:
       - key: image.tag
-        value: ${{ imageFrom( vars.image ).Tag }}
+        value: ${{ imageFrom( vars.image, warehouse("app") ).Tag }}
   - uses: copy
     config:
       inPath: ./cfg/beyond-k8s/config/policy.json
@@ -43,7 +43,7 @@ spec:
       path: ./src/beyond-k8s/env/${{ ctx.stage }}/terraform/env.auto.tfvars
       updates:
       - key: image_uri
-        value: ${{ vars.lambda }}:${{ imageFrom(vars.lambda).Tag }}
+        value: ${{ vars.lambda }}:${{ imageFrom( vars.lambda, warehouse("app") ).Tag }}
 
   # If a PR promotion is desired, we:
   # 1. Create a PR with tf-plan output
@@ -67,9 +67,9 @@ spec:
       message: | 
         Update ${{ ctx.stage }} to ${{ ctx.targetFreight.name }}
 
-        Guestbook Image: ${{ vars.image }}:${{ imageFrom(vars.image).Tag }}
-        Lambda: ${{ vars.lambda }}:${{ imageFrom(vars.lambda).Tag }}
-        Policy.json: revision ${{ commitFrom( vars.repoURL ).ID }}
+        Guestbook Image: ${{ vars.image }}:${{ imageFrom( vars.image, warehouse("app") ).Tag }}
+        Lambda: ${{ vars.lambda }}:${{ imageFrom( vars.lambda, warehouse("app") ).Tag }}
+        Policy.json: revision ${{ commitFrom( vars.repoURL, warehouse("app") ).ID }}
 
   - if: ${{ status('commit') != 'Skipped' }}
     uses: git-push
@@ -85,9 +85,9 @@ spec:
       sourceBranch: ${{ task.outputs.push.branch }}
       targetBranch: main
       description: |-
-        Guestbook Image: ${{ vars.image }}:${{ imageFrom(vars.image).Tag }}
-        Lambda: ${{ vars.lambda }}:${{ imageFrom(vars.lambda).Tag }}
-        Policy.json: revision ${{ commitFrom( vars.repoURL ).ID }}
+        Guestbook Image: ${{ vars.image }}:${{ imageFrom( vars.image, warehouse("app") ).Tag }}
+        Lambda: ${{ vars.lambda }}:${{ imageFrom( vars.lambda, warehouse("app") ).Tag }}
+        Policy.json: revision ${{ commitFrom( vars.repoURL, warehouse("app") ).ID }}
 
         ```
         ${{ task.outputs['tf-plan'].plan }}
@@ -152,9 +152,9 @@ spec:
       message: |
         ${{ status('open-pr') != 'Skipped' ? "State files for: ":"" }}Update ${{ ctx.stage }} to ${{ ctx.targetFreight.name }}
 
-        Guestbook Image: ${{ vars.image }}:${{ imageFrom(vars.image).Tag }}
-        Lambda: ${{ vars.lambda }}:${{ imageFrom(vars.lambda).Tag }}
-        Policy.json: revision ${{ commitFrom( vars.repoURL ).ID }}
+        Guestbook Image: ${{ vars.image }}:${{ imageFrom( vars.image, warehouse("app") ).Tag }}
+        Lambda: ${{ vars.lambda }}:${{ imageFrom( vars.lambda, warehouse("app") ).Tag }}
+        Policy.json: revision ${{ commitFrom( vars.repoURL, warehouse("app") ).ID }}
 
         Terraform Apply Result:
         ${{ task.outputs['tf-apply'].result }}

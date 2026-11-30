@@ -20,4 +20,5 @@ spec:
     autoPromotionEnabled: true
   - stageSelector:
       name: "prod"
-    autoPromotionEnabled: true
+    # manual: prod promotion opens a PR with the tf-plan, promoted live in demos
+    autoPromotionEnabled: false
