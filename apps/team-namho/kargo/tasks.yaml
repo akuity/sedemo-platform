@@ -63,6 +63,10 @@ spec:
       setValues:
       - key: image.tag
         value: ${{ imageFrom(vars.image).Tag }}
+      # The same value as image.tag. The chart carries it separately so the
+      # page can show the release version without parsing an image reference.
+      - key: version
+        value: ${{ imageFrom(vars.image).Tag }}
       namespace: team-namho-${{ ctx.stage }}
       outPath: ./out/manifests.yaml
   - uses: git-commit
@@ -158,6 +162,10 @@ spec:
       - ${{ vars.values }}
       setValues:
       - key: image.tag
+        value: ${{ imageFrom(vars.image).Tag }}
+      # The same value as image.tag. The chart carries it separately so the
+      # page can show the release version without parsing an image reference.
+      - key: version
         value: ${{ imageFrom(vars.image).Tag }}
       - key: theme.url
         value: ${{ task.outputs['tf-output'].theme_url.value }}
@@ -256,6 +264,10 @@ spec:
       - ${{ vars.values }}
       setValues:
       - key: image.tag
+        value: ${{ imageFrom(vars.image).Tag }}
+      # The same value as image.tag. The chart carries it separately so the
+      # page can show the release version without parsing an image reference.
+      - key: version
         value: ${{ imageFrom(vars.image).Tag }}
       - key: theme.url
         value: ${{ task.outputs['tf-output'].theme_url.value }}

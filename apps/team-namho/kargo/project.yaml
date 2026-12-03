@@ -34,10 +34,24 @@ spec:
       onVerification:
       - Failed
   # The regions, not `prod` itself: the regex requires the hyphen. prod stays
-  # manual because wait-for-approval is its gate.
+  # manual because the Jira change ticket is its gate.
+  #
+  # These are the only Stages that both auto-promote AND verify, which is the
+  # pair that makes a rollback automatic: one approved change request fans a
+  # release out to four regions unattended, so the thing that catches a bad one
+  # has to be unattended too. Kargo re-promotes each region's last Freight to
+  # have passed verification there -- per region, so a failure in one does not
+  # disturb the other three.
   - stageSelector:
       name: "regex:^prod-.+$"
     autoPromotionEnabled: true
+    autoRollback:
+      onPromotion:
+      - Failed
+      - Errored
+      onVerification:
+      - Failed
+      - Error
 
   promotionWindows:
   # Seeded off. Flip the switch in the Kargo UI to show promotions being held

@@ -30,6 +30,8 @@ spec:
           value: {{ .Values.message | quote }}
         - name: SMOL_STAGE
           value: {{ .Values.stage | quote }}
+        - name: SMOL_VERSION
+          value: {{ .Values.version | quote }}
         - name: SMOL_THEME_URL
           value: {{ .Values.theme.url | quote }}
         {{- if .Values.theme.css }}

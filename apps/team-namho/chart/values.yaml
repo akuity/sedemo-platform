@@ -5,7 +5,7 @@ image:
   repository: ghcr.io/nk-87/smol
   # Rewritten by the render task on every promotion (helm-template setValues).
   # This value only matters to a bare `helm template`.
-  tag: v0.0.2
+  tag: v2.0.0
 
 replicas: 1
 
@@ -14,14 +14,21 @@ replicas: 1
 stage: ""
 message: ""
 
-# Per-stage theme, produced by the release-infra OpenTofu run during the
-# promotion (see apps/team-namho/terraform). `url` is a stylesheet the page
-# links to; `css` is the same CSS inlined, for when the bucket is not public.
-# Both empty -- as in dev, which runs no Terraform -- means smol renders
-# unstyled.
+# The version shown on the page. Set from the Freight's image tag by the render
+# tasks, alongside image.tag -- it is the same value, carried separately so the
+# page can name the release without parsing an image reference. Left empty, as
+# in a bare `helm template`, smol falls back to the commit baked into the
+# binary at build time.
+version: ""
+
+# Per-stage theme. `url` is a stylesheet the page links to; `css` is the same
+# CSS inlined, for when the bucket is not public. Both empty -- as in dev,
+# which runs no Terraform -- means smol renders unstyled.
 #
-# NOTE: smol does not read these yet; the chart carries the slot so wiring the
-# OpenTofu output in is a values change rather than a template change.
+# url is not set here and not set per stage: the render-infra and render-pr
+# tasks pass it to helm-template as `theme.url` from the tf-output step, so its
+# value is whatever OpenTofu just published for that Stage. The default below
+# is what a bare `helm template` gets, and what dev gets.
 theme:
   url: ""
   css: ""

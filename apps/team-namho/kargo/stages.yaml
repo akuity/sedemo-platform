@@ -1,13 +1,21 @@
 # dev -> staging -> prod -> prod-mocha | prod-frappe | prod-macchiato | prod-latte
 #
-# dev auto-promotes every new image and auto-rolls-back if its smoke check
+# dev auto-promotes every new version and auto-rolls-back if its smoke check
 # fails. staging gates on a pull request: one carrying the rendered manifests
 # must be merged (render-pr) before it deploys, and the smol-smoke
-# AnalysisTemplate has to pass afterwards. prod is the change gate -- a
-# ServiceNow change request that must
-# reach Implement before anything is rendered. The three regions fan out
-# from prod and auto-promote, so one approved change ticket releases to all
-# four.
+# AnalysisTemplate has to pass afterwards. prod is the change gate -- a Jira
+# ticket that must reach Approved before anything is rendered. The four
+# regions fan out from prod and auto-promote, so one approved change ticket
+# releases to all four.
+#
+# Every Stage except prod verifies. prod does not, on purpose: its gate is a
+# human reading a change ticket, and the regions behind it are where an
+# unattended release has to be caught unattended. Each region runs the same
+# smoke check against its own namespace, and kargo/project.yaml rolls that
+# region back on its own when the check fails -- so a release that is bad in
+# one region only is reverted there and nowhere else. smol's `make break`
+# builds exactly that: an image sabotaged for a single named Stage, which
+# sails through dev, staging and prod before failing in the one region.
 #
 # Each Stage publishes a Catppuccin palette to S3 as part of its promotion and
 # smol links it, so the page's colours say which Stage you are looking at. The
@@ -289,6 +297,17 @@ metadata:
   labels:
     team-namho/region: "true"
 spec:
+  # Runs after the promotion completes and after Argo CD reports Healthy.
+  # A region is the last place a release can still be caught automatically, so
+  # this is the gate that `autoRollback` in kargo/project.yaml reacts to: the
+  # smoke check curls /sha/, and a build smol considers bad for THIS stage
+  # answers 500 there while still serving "/" and passing its probes.
+  verification:
+    analysisTemplates:
+    - name: smol-smoke
+    args:
+    - name: namespace
+      value: team-namho-prod-mocha
   requestedFreight:
   - origin:
       kind: Warehouse
@@ -326,6 +345,17 @@ metadata:
   labels:
     team-namho/region: "true"
 spec:
+  # Runs after the promotion completes and after Argo CD reports Healthy.
+  # A region is the last place a release can still be caught automatically, so
+  # this is the gate that `autoRollback` in kargo/project.yaml reacts to: the
+  # smoke check curls /sha/, and a build smol considers bad for THIS stage
+  # answers 500 there while still serving "/" and passing its probes.
+  verification:
+    analysisTemplates:
+    - name: smol-smoke
+    args:
+    - name: namespace
+      value: team-namho-prod-frappe
   requestedFreight:
   - origin:
       kind: Warehouse
@@ -363,6 +393,17 @@ metadata:
   labels:
     team-namho/region: "true"
 spec:
+  # Runs after the promotion completes and after Argo CD reports Healthy.
+  # A region is the last place a release can still be caught automatically, so
+  # this is the gate that `autoRollback` in kargo/project.yaml reacts to: the
+  # smoke check curls /sha/, and a build smol considers bad for THIS stage
+  # answers 500 there while still serving "/" and passing its probes.
+  verification:
+    analysisTemplates:
+    - name: smol-smoke
+    args:
+    - name: namespace
+      value: team-namho-prod-macchiato
   requestedFreight:
   - origin:
       kind: Warehouse
@@ -400,6 +441,17 @@ metadata:
   labels:
     team-namho/region: "true"
 spec:
+  # Runs after the promotion completes and after Argo CD reports Healthy.
+  # A region is the last place a release can still be caught automatically, so
+  # this is the gate that `autoRollback` in kargo/project.yaml reacts to: the
+  # smoke check curls /sha/, and a build smol considers bad for THIS stage
+  # answers 500 there while still serving "/" and passing its probes.
+  verification:
+    analysisTemplates:
+    - name: smol-smoke
+    args:
+    - name: namespace
+      value: team-namho-prod-latte
   requestedFreight:
   - origin:
       kind: Warehouse

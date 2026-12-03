@@ -1,6 +1,13 @@
-# Two artifacts in one lane. Every image pushed to ghcr.io/nk-87/smol becomes
-# Freight (build.yml tags each commit on main with the first 7 chars of its
-# SHA), and so does every commit touching smol's chart or its per-stage values.
+# Two artifacts in one lane. Every released *version* of smol becomes Freight,
+# and so does every commit touching smol's chart or its per-stage values.
+#
+# A version is a vX.Y.Z tag, not a commit. Pushing main runs build.yml, which
+# publishes ghcr.io/nk-87/smol:<short-sha> -- that image is a build, and this
+# Warehouse ignores it. Tagging the commit runs tag.yml, which cranes the same
+# digest to ghcr.io/nk-87/smol:vX.Y.Z without rebuilding, and *that* is what
+# becomes Freight. So "what did we build" and "what did we decide to release"
+# are two separate acts, and the artifact Kargo promotes is bit-identical to
+# the one CI tested. `make release` in nk-87/smol does both in one command.
 #
 # The git subscription is what makes a config change a release: it walks dev ->
 # staging -> prod through the same gates, verification and change window as an
@@ -25,11 +32,15 @@ spec:
   subscriptions:
   - image:
       repoURL: ghcr.io/nk-87/smol
-      # Tag order is meaningless for SHAs; push time is the only ordering.
-      imageSelectionStrategy: NewestBuild
+      imageSelectionStrategy: SemVer
+      # Everything below v2.0.0 predates the Go rewrite, and those tags are
+      # still in GHCR -- v1.0.0 points at a busybox-era commit. Without this
+      # floor, SemVer selection would reach back and pick one. smol's Makefile
+      # carries the same floor so `make tag` never proposes one either.
+      constraint: '>=2.0.0'
       discoveryLimit: 10
       allowTagsRegexes:
-      - '^[0-9a-f]{7}$'
+      - '^v[0-9]+\.[0-9]+\.[0-9]+$'
   - git:
       repoURL: https://github.com/akuity/sedemo-platform
       branch: main
