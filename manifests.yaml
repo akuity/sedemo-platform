@@ -38,7 +38,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: smol
-        image: ghcr.io/nk-87/smol:010fb40
+        image: ghcr.io/nk-87/smol:v2.0.0
         # Text colour is deliberately not here: it is baked into the image, so
         # changing it is a release rather than a config edit. The theme below
         # is the other axis -- it says which Stage you are looking at.
@@ -47,6 +47,8 @@ spec:
           value: "prod-mocha"
         - name: SMOL_STAGE
           value: "prod-mocha"
+        - name: SMOL_VERSION
+          value: "v2.0.0"
         - name: SMOL_THEME_URL
           value: "https://smol-theme-prod-mocha-218691292270.s3.us-west-2.amazonaws.com/theme.css"
         ports:
