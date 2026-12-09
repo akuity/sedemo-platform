@@ -28,7 +28,7 @@ spec:
       include: twingate-connector-tokens.yaml
   - chart: connector
     repoURL: https://twingate.github.io/helm-charts
-    targetRevision: 0.1.35
+    targetRevision: 0.1.36
     helm:
       releaseName: twingate-connector
       valueFiles:
