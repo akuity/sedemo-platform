@@ -1,0 +1,67 @@
+# tier-healthy: post-promotion verification for every saas-fleet Stage.
+#
+# Runs as a Job on the sf-hub shard (sf-internal-1, namespace akuity). It
+# hard-refreshes every Argo CD app labelled with the tier, so timing does not
+# depend on Git polling or a webhook, then waits until all of them are Synced
+# and Healthy. It fails, never passes vacuously, when the tier has no apps.
+#
+# Secret saas-fleet-argocd-verify (key token: a token for the saas-fleet
+# AppProject role verify) is created by 00-setup.sh in sf-internal-1/akuity.
+# It is never committed.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: tier-healthy
+  namespace: saas-fleet
+spec:
+  args:
+    - name: tier
+    - name: timeout
+      value: "180"
+  metrics:
+    - name: tier-healthy
+      count: 1
+      failureLimit: 0
+      provider:
+        job:
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: 300
+            template:
+              spec:
+                restartPolicy: Never
+                containers:
+                  - name: verify
+                    image: quay.io/argoproj/argocd:v3.5.9
+                    env:
+                      - {name: TIER, value: "{{args.tier}}"}
+                      - {name: TIMEOUT, value: "{{args.timeout}}"}
+                      - {name: ARGOCD_SERVER, value: argo.akpdemoapps.link}
+                      - {name: ARGOCD_OPTS, value: --grpc-web}
+                      - name: ARGOCD_AUTH_TOKEN
+                        valueFrom:
+                          secretKeyRef: {name: saas-fleet-argocd-verify, key: token}
+                    command: [/bin/sh, -c]
+                    args:
+                      - |
+                        set -eu
+                        sel="saas-fleet/tier=${TIER}"
+                        apps="$(argocd app list -p saas-fleet -l "${sel}" -o name)"
+                        if [ -z "${apps}" ]; then
+                          echo "FAIL: no apps in tier ${TIER}"
+                          exit 1
+                        fi
+                        # A refresh with get waits until Argo CD has compared
+                        # against the new commit, so a just-promoted tier cannot
+                        # pass on its old status.
+                        for app in ${apps}; do
+                          argocd app get "${app}" --hard-refresh >/dev/null
+                        done
+                        echo "waiting up to ${TIMEOUT}s for:" ${apps}
+                        if argocd app wait -l "${sel}" --sync --health --timeout "${TIMEOUT}" >/dev/null; then
+                          echo "PASS: tier ${TIER} synced and healthy"
+                        else
+                          argocd app list -p saas-fleet -l "${sel}"
+                          echo "FAIL: tier ${TIER} not synced and healthy within ${TIMEOUT}s"
+                          exit 1
+                        fi
