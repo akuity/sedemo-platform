@@ -10,7 +10,7 @@ spec:
   description: saas-fleet demo, one release train across SaaS and BYOC tiers
   sourceRepos:
     - https://github.com/akuity/sedemo-platform
-    - ghcr.io/akuity/saas-fleet
+    - sf-registry:5000/saas-fleet
   destinations:
     - {name: 'sf-*', namespace: saas-fleet}
   clusterResourceWhitelist:
