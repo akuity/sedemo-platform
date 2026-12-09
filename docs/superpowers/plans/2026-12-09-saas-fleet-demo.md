@@ -1,0 +1,277 @@
+# saas-fleet Demo Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A rehearsable laptop demo in `demos/saas-fleet` where registering a labelled cluster is the only per-environment step, and one Kargo release moves a bootstrap chart through internal, multi-tenant, single-tenant and BYOC tiers with verification, automatic rollback and an air-gapped packaging gate.
+
+**Architecture:** kind clusters on OrbStack register with the shared `se-demo-iac` Argo CD instance with `saas-fleet/*` labels. One ApplicationSet (clusters generator) renders a per-tier wrapper Helm chart from Git, `demos/saas-fleet/tiers/<tier>`, whose `Chart.yaml` pins the OCI bootstrap chart version. The Kargo project `saas-fleet` on `se-demo-iac-kargo` promotes by committing to that wrapper and verifies with a Job that waits on every Argo CD app carrying the tier label.
+
+**Tech Stack:** kind, akuity CLI, argocd CLI, kargo CLI, Helm 3 (OCI charts on ghcr.io), oras, bash scripts (edge-offline conventions), Make.
+
+**Spec:** `~/Claude/projects/traversal/traversal-demo-design.md` (vault note `traversal-demo-design`). Read it with this plan.
+
+## Global Constraints
+
+- Everything lives under `demos/saas-fleet/`. Nothing under `apps/` (the shared bootstrap ApplicationSets must not discover it).
+- Directory name = Kargo project name = Argo CD AppProject name = namespace prefix: `saas-fleet`.
+- Instances: Argo CD `se-demo-iac` (`argo.akpdemoapps.link`, id `e96rrp7fide5qg83`), Kargo `se-demo-iac-kargo` (`kargo.akpdemoapps.link`, id `yz0qxt8l0dixl8rc`), org `demo`.
+- All Kargo work runs on self-hosted shards (Ada, 2026-12-09): one self-hosted Kargo agent on `sf-internal-1`, shard name `sf-hub`, runs the Warehouse, every Stage, verification Jobs and air-gapped packaging. Nothing runs on `sedemo-primary`. Optional second shard `sf-byoc-globex` (satellite) only after Ada's written answer confirms egress-only promotions.
+- Tier label values, exactly: `internal`, `multi-tenant`, `single-tenant`, `byoc-egress`. Labels: `saas-fleet/tier`, `saas-fleet/tenant`, `saas-fleet/region`.
+- Clusters: `sf-internal-1` (internal, tenant `shared`), `sf-mt-shared-1` (multi-tenant, `shared`), `sf-st-acme` (single-tenant, `acme`), `sf-byoc-globex` (byoc-egress, `globex`); live: `sf-st-initech` (single-tenant, `initech`). Made-up tenant names only.
+- Labels are added only after the cluster agent reports healthy (second `--upsert` call).
+- The ApplicationSet selector is an explicit `In` list of the four tier values; never `clusters: {}`.
+- Git source branch for Argo CD and Kargo during the build: `feature/saas-fleet`. Kargo writes only under `demos/saas-fleet/tiers/`.
+- OCI chart repo: `ghcr.io/akuity/saas-fleet` (bootstrap chart `saas-bootstrap`, bundles `saas-bundle`). Package visibility is not changed; pulls use existing credentials.
+- Never `akuity kargo apply --prune` or `akuity argocd apply --prune`; teardown deletes only `saas-fleet` resources.
+- Bash scripts follow edge-offline: `#!/usr/bin/env bash`, `set -euo pipefail`, source `lib.sh`, `DOCKER_CONTEXT=orbstack`, `retry` around `akuity ... apply`.
+- Makefile invocations put variables after the target: `make new-env NAME=sf-st-initech TIER=single-tenant TENANT=initech`.
+- No customer names (Traversal or others) anywhere in the repo.
+
+## Review Focus
+
+- A tier with zero clusters (for example `byoc-egress` before `sf-byoc-globex` exists): verification must fail with a clear message, not hang or pass. Owned by Task 3.
+- First image pull on a fresh cluster is slow: verification timeout must not fail a good release on a new cluster. Owned by Task 3 (timeout 180s) and checked in Task 8.
+- Re-running `00-setup.sh` on an existing setup changes nothing and exits 0. Owned by Task 5.
+- Teardown removes only `saas-fleet` apps, AppProject, Kargo project and `sf-*` clusters, never other demos. Owned by Task 12.
+- A Kargo push racing a human push to `feature/saas-fleet` (non-fast-forward): the promotion task pulls with rebase before pushing. Owned by Task 6.
+
+## Design deltas from the spec (decided during planning, 2026-12-09)
+
+1. Verification first checks Argo CD sync and health for every app in the tier (the bad release fails its readiness probe, so the app goes Degraded). Because Jobs now run on the laptop shard `sf-hub`, an error-rate check against a laptop Prometheus is added as a stretch (Task 7b) if the schedule allows.
+2. Clusters register with `akuity argocd cluster create` (edge-offline pattern), not Terraform (not installed). README shows the equivalent `akp_cluster` resource.
+3. Mirroring uses `oras cp`, not skopeo (not installed). The approval text shows the skopeo equivalent.
+4. Verification authenticates with an AppProject role token (`saas-fleet` project, role `verify`); no instance-level config change.
+
+## File Structure
+
+```
+demos/saas-fleet/
+  README.md                       story, talk-track beats, diagram, pre-demo checklist, limitations
+  Makefile                        thin targets over the scripts
+  lib.sh                          shared settings + helpers (from edge-offline lib.sh)
+  00-setup.sh                     clusters, agents, labels, AppProject, ApplicationSet, Kargo project
+  99-teardown.sh                  remove everything saas-fleet, nothing else
+  new-env.sh                      one new labelled environment (the live moment)
+  release.sh                      package and push a bootstrap chart version (good or bad)
+  state.sh                        one line per cluster: tier, tenant, version, sync, health, agent
+  mirror.sh                       air-gapped: oras cp bundle into the local registry
+  charts/
+    saas-bootstrap/               umbrella chart; Chart.yaml pins api, worker, web
+    api/ worker/ web/             child charts (rollouts-demo image, readiness probe)
+  tiers/<tier>/                   Chart.yaml (dep on saas-bootstrap), values.yaml  -- Kargo writes here
+  envs/<cluster>.yaml             per-environment overrides (optional per cluster)
+  values/                         release values bundle the Warehouse subscribes to
+  manifests/
+    appproject.yaml               AppProject saas-fleet + role verify
+    applicationset.yaml           clusters generator -> tiers/<tier>
+    kargo-project.yaml            Project, ProjectConfig (promotion policies)
+    kargo-warehouse.yaml          OCI chart + git values subscription
+    kargo-tasks.yaml              PromotionTask promote-tier, package-airgap
+    kargo-stages.yaml             internal, multi-tenant, single-tenant, byoc-egress, byoc-airgap
+    kargo-verify.yaml             AnalysisTemplate tier-healthy
+  test/
+    checks.sh                     assertion helpers used by every task's verification
+```
+
+---
+
+### Task 0: Scaffold and shared helpers
+
+**Files:**
+- Create: `demos/saas-fleet/lib.sh`, `demos/saas-fleet/test/checks.sh`, `demos/saas-fleet/Makefile`
+
+**Interfaces:**
+- Produces in `lib.sh`: `CD` and `KG` arrays (`--organization-name demo --instance-name ...`), `ARGOCD_CONTEXT=argo.akpdemoapps.link`, `kctx <cluster>`, `retry <n> <cmd...>`, `wait_healthy <label> <cmd...>` (copied from edge-offline), `TIERS=(internal multi-tenant single-tenant byoc-egress)`, `GIT_BRANCH=feature/saas-fleet`, `CHART_REPO=oci://ghcr.io/akuity/saas-fleet`.
+- Produces in `test/checks.sh`: `assert_eq <desc> <expected> <actual>`, `app_field <app> <jq-path>` (via `argocd app get -o json`), `tier_version <tier>` (reads `tiers/<tier>/Chart.yaml` dependency version with `yq`), each printing `PASS`/`FAIL` and returning non-zero on FAIL.
+
+- [ ] **Step 1:** Copy the edge-offline helpers into `lib.sh` with the settings above; add `checks.sh` functions with those signatures.
+- [ ] **Step 2:** Verify: `bash -n demos/saas-fleet/*.sh demos/saas-fleet/test/*.sh` exits 0; `bash -c 'source demos/saas-fleet/test/checks.sh; assert_eq x 1 2'` prints `FAIL` and exits 1.
+- [ ] **Step 3:** Commit `saas-fleet: scaffold helpers`.
+
+### Task 1 (Day 1 spike): cluster labels reach the clusters generator
+
+**Files:**
+- Create: `demos/saas-fleet/manifests/appproject.yaml`, `demos/saas-fleet/manifests/applicationset.yaml`
+
+**Interfaces:**
+- Produces: cluster registration sequence used by Tasks 5 and 8: `akuity argocd cluster create <name> "${CD[@]}" --upsert` -> install agent -> `wait_healthy` -> `akuity argocd cluster create <name> "${CD[@]}" --upsert --label saas-fleet/tier=<t> --label saas-fleet/tenant=<n> --label saas-fleet/region=local`.
+- Produces: generated Application name `saas-fleet-{{.name}}`, Application labels `saas-fleet/tier: '{{index .metadata.labels "saas-fleet/tier"}}'` and `saas-fleet/tenant`.
+
+- [ ] **Step 1: Failing check.** Create `sf-internal-1` (kind), register without labels, install agent, wait healthy. Apply `appproject.yaml` and `applicationset.yaml` (goTemplate true, `goTemplateOptions: [missingkey=error]`, selector `matchExpressions: [{key: saas-fleet/tier, operator: In, values: [internal, multi-tenant, single-tenant, byoc-egress]}]`). Run `argocd --argocd-context argo.akpdemoapps.link appset generate demos/saas-fleet/manifests/applicationset.yaml -o json | jq length`. Expected: `0`.
+- [ ] **Step 2:** Add the labels with the second `--upsert` call.
+- [ ] **Step 3: Passing check.** Same command, expected `1`, and the generated app has label `saas-fleet/tier=internal`. Record how long the label takes to appear (note for README).
+- [ ] **Step 4:** If labels do not reach the generator: stop and report to Ada; fallback is annotations or a per-cluster `envs/` git files generator (spec approach B).
+- [ ] **Step 5: Self-hosted shard.** `akuity kargo agent create sf-hub "${KG[@]}" --upsert --self-hosted=true --akuity-argocd-name se-demo-iac --label saas-fleet=true`, apply its manifests to `kind-sf-internal-1`, `wait_healthy "kargo agent sf-hub" akuity kargo agent get "${KG[@]}" sf-hub`. Check: `kargo` UI or `akuity kargo agent get` shows `sf-hub` healthy.
+- [ ] **Step 6:** Commit `saas-fleet: spike labels into clusters generator, sf-hub shard`.
+
+### Task 2 (Day 1 spike): Helm dependency on the OCI bootstrap chart renders
+
+**Files:**
+- Create: `demos/saas-fleet/charts/saas-bootstrap/` (minimal: one ConfigMap, version `0.0.1`), `demos/saas-fleet/tiers/internal/Chart.yaml`, `demos/saas-fleet/tiers/internal/values.yaml`, `demos/saas-fleet/release.sh`
+
+**Interfaces:**
+- Produces: `release.sh <version> [--bad]`: sets `version` in `charts/saas-bootstrap/Chart.yaml` (and child charts in Task 4), `helm package`, `helm push` to `$CHART_REPO`; prints the pushed digest.
+- Produces: wrapper chart `tiers/<tier>/Chart.yaml` with `dependencies: [{name: saas-bootstrap, version: <x>, repository: oci://ghcr.io/akuity/saas-fleet}]`.
+
+- [ ] **Step 1: Failing check.** `argocd repo list -o json | jq -r '.[].repo' | rg ghcr.io` shows whether ghcr credentials with OCI enabled exist. With no tier chart pushed, `argocd app get saas-fleet-sf-internal-1 -o json | jq -r .status.health.status` is not `Healthy` (ComparisonError or Missing).
+- [ ] **Step 2:** `helm registry login ghcr.io` with `gh auth token`, then `./release.sh 0.0.1`. Commit and push `tiers/internal` pinning `0.0.1`.
+- [ ] **Step 3: Passing check.** `argocd app wait saas-fleet-sf-internal-1 --sync --health --timeout 180` exits 0, and the ConfigMap exists on `kind-sf-internal-1`.
+- [ ] **Step 4:** If the repo-server cannot pull the dependency: add Argo CD repo credentials for `ghcr.io/akuity/saas-fleet` with `enableOCI` and `type: helm` (Kargo shared `gh-image-creds` covers the Warehouse). If that is not possible by midday, stop and report.
+- [ ] **Step 5:** Commit `saas-fleet: spike OCI dependency render`.
+
+### Task 3 (Day 1 spike): the tier verification Job
+
+**Files:**
+- Create: `demos/saas-fleet/manifests/kargo-verify.yaml`, `demos/saas-fleet/manifests/kargo-project.yaml` (Project only for now)
+- Modify: `demos/saas-fleet/manifests/appproject.yaml` (role `verify`, policies `get` and `sync` on `saas-fleet/*`)
+
+**Interfaces:**
+- Produces: `AnalysisTemplate tier-healthy` in namespace `saas-fleet`, arg `tier`, secret `argocd-verify` key `token`. Job image `quay.io/argoproj/argocd:v3.5.9`. Behaviour: list apps with `-l saas-fleet/tier=<tier>`; fail with message `no apps in tier <tier>` if empty; `argocd app get <each> --hard-refresh`; `argocd app wait -l saas-fleet/tier=<tier> --sync --health --timeout 180`; exit code is the verdict.
+- Produces: token creation: `argocd proj role create-token saas-fleet verify` -> `kargo create generic-credentials` or `kubectl`-free equivalent storing `argocd-verify` in project `saas-fleet`.
+
+- [ ] **Step 1: Failing check.** With no template applied, `kargo verify stage` is not possible; instead apply the template and run an AnalysisRun for tier `byoc-egress` (no clusters). Expected: Failed, message contains `no apps in tier byoc-egress`.
+- [ ] **Step 2: Passing check.** AnalysisRun for tier `internal` (healthy from Task 2). Expected: Successful within 60s.
+- [ ] **Step 3: Failing release check.** Point `tiers/internal` at a chart version whose ConfigMap is replaced by a Deployment that never becomes Ready (temporary `0.0.2-bad`); AnalysisRun for `internal`. Expected: Failed within 180s. Restore `0.0.1`.
+- [ ] **Step 3b: Git push from the self-hosted shard.** A throwaway Stage on shard `sf-hub` with `git-clone` (branch `feature/saas-fleet`) -> write `demos/saas-fleet/tiers/.spike` -> `git-commit` -> `git-push`. Expected: Promotion Succeeded and the commit is on `origin/feature/saas-fleet` (shared `sedemo-kargo-bot-creds` reach the self-hosted agent). If not: create project-level git credentials with `kargo create credentials --project saas-fleet --git` from the same GitHub App or a PAT Ada supplies; never print the secret. Delete the throwaway Stage and file afterwards.
+- [ ] **Step 4: Decision gate (end of Day 1).** All outcomes as expected: keep the design. Otherwise switch to the fallback from the spec (one parent app per tier, `argocd-update` on four fixed names), tell Ada, and update Tasks 5 to 7.
+- [ ] **Step 5:** Commit `saas-fleet: spike tier verification job`.
+
+### Task 4: Bootstrap and child charts
+
+**Files:**
+- Create: `demos/saas-fleet/charts/{api,worker,web}/` (Chart.yaml, `templates/deployment.yaml`, `templates/service.yaml`, `values.yaml`), update `charts/saas-bootstrap/Chart.yaml` to depend on them (local `file://` paths, packaged into the umbrella)
+- Modify: `demos/saas-fleet/release.sh`
+
+**Interfaces:**
+- Consumes: `release.sh` from Task 2.
+- Produces: child values `image.tag` (rollouts-demo: `blue` 0.1.x, `green` 0.2.x, `yellow` 0.3.x), `replicas: 1`, `resources.requests: {cpu: 10m, memory: 32Mi}`, `readinessPath: /`, Deployment `progressDeadlineSeconds: 30`. `release.sh <v> --bad` sets api `readinessPath: /not-there` in that version only.
+- Produces: tenant and tier values visible in the app: env `TENANT`, `TIER`, rendered into a ConfigMap `saas-info`.
+
+- [ ] **Step 1: Failing check.** `helm template t demos/saas-fleet/charts/saas-bootstrap | rg -c 'kind: Deployment'` expected `3`; fails before the child charts exist.
+- [ ] **Step 2:** Write the three child charts and umbrella dependencies.
+- [ ] **Step 3: Passing checks.** Same command prints `3`; `helm template t ... --set api.readinessPath=/not-there | rg '/not-there'` matches; `./release.sh 0.1.0` and `./release.sh 0.2.0` push, `helm show chart oci://ghcr.io/akuity/saas-fleet/saas-bootstrap --version 0.2.0` shows `version: 0.2.0`.
+- [ ] **Step 4:** Commit `saas-fleet: bootstrap and child charts`.
+
+### Task 5: Tiers, environments and setup for four clusters
+
+**Files:**
+- Create: `demos/saas-fleet/tiers/{multi-tenant,single-tenant,byoc-egress}/Chart.yaml` and `values.yaml`, `demos/saas-fleet/envs/sf-st-acme.yaml`, `demos/saas-fleet/envs/sf-byoc-globex.yaml`, `demos/saas-fleet/00-setup.sh`, `demos/saas-fleet/state.sh`
+- Modify: `demos/saas-fleet/manifests/applicationset.yaml` (helm `valueFiles: [values.yaml, ../../envs/{{.name}}.yaml]`, `ignoreMissingValueFiles: true`, `syncPolicy.automated {prune, selfHeal}`, `CreateNamespace=true`, destination namespace `saas-fleet`)
+
+**Interfaces:**
+- Consumes: registration sequence (Task 1), charts (Task 4).
+- Produces: `00-setup.sh` idempotent: kind clusters (skip existing), register, agent, wait healthy, label, `retry 3 akuity argocd apply` of appproject + applicationset, `retry 3 akuity kargo apply` of all `kargo-*.yaml`, create the `argocd-verify` secret if missing.
+- Produces: `state.sh [--brief]`: one line per `sf-*` cluster: tier, tenant, chart version from the app's `status.sync.revision` source, sync, health, agent version (`akuity argocd cluster get -o json | jq .agentState.version`).
+
+- [ ] **Step 1: Failing check.** `./state.sh --brief` lists 4 clusters, all `Synced Healthy 0.1.0`. Fails before setup.
+- [ ] **Step 2:** All four tiers pin `0.1.0`; write setup and state.
+- [ ] **Step 3: Passing checks.** `./00-setup.sh` then `./state.sh --brief` shows 4 lines `Synced Healthy 0.1.0`; `sf-st-acme` ConfigMap `saas-info` shows `TENANT=acme`; second `./00-setup.sh` run exits 0 and `git status` and app specs are unchanged (Review Focus: idempotent setup).
+- [ ] **Step 4:** Commit `saas-fleet: tiers, envs and four-cluster setup`.
+
+### Task 6: Kargo project, release across tiers
+
+**Files:**
+- Create: `demos/saas-fleet/manifests/kargo-warehouse.yaml`, `kargo-tasks.yaml`, `kargo-stages.yaml`; `demos/saas-fleet/values/{common.yaml}`
+- Modify: `demos/saas-fleet/manifests/kargo-project.yaml` (ProjectConfig)
+
+**Interfaces:**
+- Consumes: `tier-healthy` (Task 3), charts (Task 4), tiers (Task 5).
+- Produces: Warehouse `bootstrap`: subscriptions `chart: {repoURL: oci://ghcr.io/akuity/saas-fleet/saas-bootstrap, semverConstraint: ">=0.1.0"}` and `git: {repoURL: https://github.com/akuity/sedemo-platform, branch: feature/saas-fleet, includePaths: [demos/saas-fleet/values]}`.
+- Produces: PromotionTask `promote-tier` (var `tier`): `git-clone` branch `feature/saas-fleet` -> `yaml-update` `demos/saas-fleet/tiers/${{ vars.tier }}/Chart.yaml` key `dependencies.0.version` = `chartFrom(...).Version` -> `copy` `values/common.yaml` into `tiers/<tier>/values.yaml` keeping the tier block -> `git-commit` message `saas-fleet ${{ vars.tier }}: saas-bootstrap <version>` -> `git-push` (with pull-rebase; Review Focus: push race).
+- Produces: Stages `internal` (direct), `multi-tenant` (from internal), `single-tenant` (from multi-tenant), `byoc-egress` (from single-tenant), each `shard: sf-hub` (Warehouse `bootstrap` also `shard: sf-hub`), verification `tier-healthy` arg `tier`. ProjectConfig: autoPromotion on internal, multi-tenant, single-tenant; off on byoc-egress; `autoRollback: {}` on internal, multi-tenant, single-tenant, byoc-egress.
+
+- [ ] **Step 1: Failing check.** `./release.sh 0.2.0` (already pushed in Task 4: run `kargo refresh warehouse bootstrap --project saas-fleet`), then within 8 minutes `./state.sh --brief` shows internal, multi-tenant and single-tenant at `0.2.0` and byoc-egress at `0.1.0`. Fails before Stages exist.
+- [ ] **Step 2:** Write warehouse, task, stages, policies; apply with setup.
+- [ ] **Step 3: Passing check.** As Step 1, and `git log --oneline -n 3 origin/feature/saas-fleet` shows three `saas-fleet <tier>: saas-bootstrap 0.2.0` commits. Record the time per tier for the README.
+- [ ] **Step 4:** Commit `saas-fleet: kargo release across tiers`.
+
+### Task 7: Bad release stops at internal and rolls back
+
+**Files:**
+- Modify: `demos/saas-fleet/release.sh` (if needed), `demos/saas-fleet/Makefile` (targets `release`, `release-bad`, `rollback`)
+
+**Interfaces:**
+- Consumes: Task 6.
+- Produces: `make release-bad VERSION=0.3.0`; `make rollback STAGE=internal` (manual fallback: `kargo promote --project saas-fleet --stage internal --freight-alias <last verified>`).
+
+- [ ] **Step 1: Failing check.** `make release-bad VERSION=0.3.0`; within 5 minutes: internal Stage verification Failed, internal back at `0.2.0` via an automatic rollback promotion, multi-tenant never promoted `0.3.0` (`kargo get promotions --project saas-fleet --stage multi-tenant -o json` has no 0.3.0 Freight).
+- [ ] **Step 2:** Tune `progressDeadlineSeconds`, verification timeout and autoRollback until Step 1 passes three runs in a row.
+- [ ] **Step 3:** If it cannot pass reliably by end of Day 4, keep `make rollback` as the on-screen path and note it in the README (spec fallback).
+- [ ] **Step 4:** Commit `saas-fleet: bad release and rollback`.
+
+### Task 7b (stretch, Monday if on schedule): error-rate verification
+
+**Files:**
+- Create: `demos/saas-fleet/manifests/monitoring.yaml` (Prometheus on `sf-internal-1`, scrape config for each tier cluster's api Service via the kind node address and a NodePort), `demos/saas-fleet/charts/loadgen/`
+- Modify: `demos/saas-fleet/manifests/kargo-verify.yaml` (add metric `error-rate` to `tier-healthy`, Prometheus provider, same thresholds as kargo-wave-rollout-demo `ingress-error-rate`)
+
+**Interfaces:**
+- Consumes: `sf-hub` shard (Task 1), charts (Task 4).
+- Produces: bad release variant `release.sh <v> --errors` using rollouts-demo `bad-red` (serves 5xx while Ready), so both failure modes exist: Degraded (`--bad`) and errors (`--errors`).
+
+- [ ] **Step 1: Failing check.** `make release-errors VERSION=0.4.0`: without the metric, internal verifies Successful (wrong). 
+- [ ] **Step 2:** Add Prometheus, load generator and the metric.
+- [ ] **Step 3: Passing check.** Same release: internal verification Failed on `error-rate`, automatic rollback to the last verified version; good release still verifies within 90s.
+- [ ] **Step 4:** If not passing by end of Monday, drop it and keep health-only verification (no change to the talk track beyond not claiming metrics).
+- [ ] **Step 5:** Commit `saas-fleet: error-rate verification`.
+
+### Task 8: New environment, live
+
+**Files:**
+- Create: `demos/saas-fleet/new-env.sh`, `demos/saas-fleet/envs/sf-st-initech.yaml`
+- Modify: `demos/saas-fleet/Makefile` (target `new-env`)
+
+**Interfaces:**
+- Consumes: registration sequence (Task 1).
+- Produces: `make new-env NAME=<cluster> TIER=<tier> TENANT=<tenant>`: kind create, register, agent, wait healthy, label, then `argocd app wait saas-fleet-<cluster> --sync --health --timeout 300`; prints elapsed seconds per phase.
+
+- [ ] **Step 1: Failing check.** `make new-env NAME=sf-st-initech TIER=single-tenant TENANT=initech` then `assert_eq` app version == `tier_version single-tenant` and `TENANT=initech` in `saas-info`. Fails before the script exists.
+- [ ] **Step 2:** Write `new-env.sh`.
+- [ ] **Step 3: Passing check.** Same; total elapsed under 8 minutes; record phase timings. Then delete `sf-st-initech` (cluster and registration) so the demo starts clean.
+- [ ] **Step 4:** Commit `saas-fleet: live new environment`.
+
+### Task 9: BYOC egress-only approval
+
+**Files:**
+- Modify: `demos/saas-fleet/manifests/kargo-stages.yaml` (byoc-egress description), `demos/saas-fleet/envs/sf-byoc-globex.yaml`
+
+**Interfaces:**
+- Produces: byoc-egress promoted by a person in the UI or `kargo promote --project saas-fleet --stage byoc-egress --freight-alias <alias>`.
+
+- [ ] **Step 1: Check.** Promote byoc-egress to `0.2.0`; `./state.sh --brief` shows `sf-byoc-globex Synced Healthy 0.2.0`; Akuity cluster view shows the agent healthy with no inbound connection configured. Record what status comes back (sync, health, resource tree, events) for the talk track.
+- [ ] **Step 2:** Commit `saas-fleet: byoc egress approval`.
+
+### Task 10: Air-gapped packaging gate
+
+**Files:**
+- Create: `demos/saas-fleet/mirror.sh`
+- Modify: `demos/saas-fleet/manifests/kargo-tasks.yaml` (PromotionTask `package-airgap`), `kargo-stages.yaml` (Stage `byoc-airgap` from byoc-egress, no verification)
+
+**Interfaces:**
+- Produces: `package-airgap`: `helm-template` of `tiers/single-tenant` values with the Freight chart version -> `oras push ghcr.io/akuity/saas-fleet/saas-bundle:<version>` (shared `oras-push` step from `kargo-shared/oras-push.yaml`) -> output digest in the promotion message; manual approval text with `skopeo copy docker://ghcr.io/akuity/saas-fleet/saas-bundle:<v> oci-archive:bundle-<v>.tar` and the import command.
+- Produces: `mirror.sh <version>`: starts `registry:2` as container `sf-airgap-registry` on port 5050 if absent; `oras cp ghcr.io/akuity/saas-fleet/saas-bundle:<v> localhost:5050/saas-bundle:<v>`; prints both digests.
+
+- [ ] **Step 1: Failing check.** `./mirror.sh 0.2.0` prints two equal digests. Fails before byoc-airgap has run.
+- [ ] **Step 2:** Write task, stage and script; promote byoc-airgap to `0.2.0`.
+- [ ] **Step 3: Passing check.** Digests equal; Kargo shows the approval message with the commands.
+- [ ] **Step 4:** Commit `saas-fleet: air-gapped packaging gate`.
+
+### Task 11: Teardown, README and full run-through
+
+**Files:**
+- Create: `demos/saas-fleet/99-teardown.sh`, `demos/saas-fleet/README.md`
+
+**Interfaces:**
+- Produces: `99-teardown.sh`: guard on `kargo config view` apiAddress == `https://kargo.akpdemoapps.link`; delete Kargo project `saas-fleet` and wait until it is gone while `sf-hub` is still running (the agent clears finalizers on sharded Warehouse and Stages; deleting it first strands the project in Terminating, per edge-offline); then `akuity kargo agent delete "${KG[@]}" sf-hub`; `argocd appset delete saas-fleet`; `argocd app delete` remaining `saas-fleet-*` with `--cascade=false`; `akuity argocd cluster delete` and `kind delete cluster` for every `sf-*`; stop `sf-airgap-registry`. Never touches other names.
+- Produces: README on the shared template: story, talk-track beats per minute from the spec, diagram, URLs, pre-demo checklist (logins, `00-setup.sh`, baseline `0.2.0` everywhere, initech absent), known limitations (air-gapped shows no live status; laptop clusters stand in for cloud accounts; health checks instead of metrics), the `akp_cluster` Terraform equivalent, open source vs Akuity paid per feature (marked CONFIRM where Ada has not confirmed).
+
+- [ ] **Step 1: Failing check (Review Focus: teardown scope).** Before teardown, record `argocd app list -o name | rg -v saas-fleet | sort` and `kargo get projects -o name | rg -v saas-fleet | sort`; after `./99-teardown.sh` both lists are identical and `kind get clusters | rg '^sf-'` is empty.
+- [ ] **Step 2:** Write teardown and README.
+- [ ] **Step 3: Passing check.** As Step 1. Then `./00-setup.sh` from scratch and one full scripted run: good release, bad release, new env, byoc-egress, air-gapped; record total time.
+- [ ] **Step 4:** Commit `saas-fleet: teardown and README`; push `feature/saas-fleet`.
+
+### Task 12: Close out
+
+- [ ] **Step 1:** Run `pr-review-toolkit:code-reviewer` (or the superpowers code reviewer) on the branch, then `devops-toolkit:claudemd-compliance-checker`.
+- [ ] **Step 2:** Update vault notes `traversal-demo-design` (design deltas, timings) and `traversal` (status, next).
+- [ ] **Step 3:** Ask Ada whether to open a PR now or keep the branch until after Jan 7.
