@@ -1,0 +1,7 @@
+# Kargo project for the saas-fleet release train. Warehouse, Stages and
+# ProjectConfig (autoRollback) are added in later steps; every one of them
+# runs on the self-hosted shard sf-hub (agent on sf-internal-1).
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: saas-fleet
