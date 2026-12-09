@@ -1,0 +1,23 @@
+# One AppProject for every saas-fleet environment. Destinations are the sf-*
+# clusters; the verify role is what the Kargo tier-healthy check uses to read
+# and refresh this project's apps (a project-scoped token, no instance change).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: saas-fleet
+  namespace: argocd
+spec:
+  description: saas-fleet demo, one release train across SaaS and BYOC tiers
+  sourceRepos:
+    - https://github.com/akuity/sedemo-platform
+    - ghcr.io/akuity/saas-fleet
+  destinations:
+    - {name: 'sf-*', namespace: saas-fleet}
+  clusterResourceWhitelist:
+    - {group: '', kind: Namespace}
+  roles:
+    - name: verify
+      description: Kargo tier verification (read, refresh, sync)
+      policies:
+        - p, proj:saas-fleet:verify, applications, get, saas-fleet/*, allow
+        - p, proj:saas-fleet:verify, applications, sync, saas-fleet/*, allow

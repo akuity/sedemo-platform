@@ -1,0 +1,52 @@
+# The inventory. A cluster becomes an environment by carrying a
+# saas-fleet/tier label; nothing else is written per environment.
+#   - What exists and which tier it is: Akuity cluster labels.
+#   - What it runs: tiers/<tier> in Git, a wrapper chart pinning the bootstrap
+#     chart version (Kargo writes it), plus optional envs/<cluster>.yaml.
+# A new cluster therefore lands on whatever its tier runs now.
+# The selector is an explicit In list: a bare clusters: {} also matches
+# in-cluster and other demos' clusters on this shared instance.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: saas-fleet
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - clusters:
+        selector:
+          matchExpressions:
+            - key: saas-fleet/tier
+              operator: In
+              values: [internal, multi-tenant, single-tenant, byoc-egress]
+  template:
+    metadata:
+      name: 'saas-fleet-{{.name}}'
+      labels:
+        saas-fleet/tier: '{{index .metadata.labels "saas-fleet/tier"}}'
+        saas-fleet/tenant: '{{index .metadata.labels "saas-fleet/tenant"}}'
+    spec:
+      project: saas-fleet
+      source:
+        repoURL: https://github.com/akuity/sedemo-platform
+        targetRevision: feature/saas-fleet
+        path: 'demos/saas-fleet/tiers/{{index .metadata.labels "saas-fleet/tier"}}'
+        helm:
+          releaseName: saas
+          valueFiles:
+            - values.yaml
+            - '../../envs/{{.name}}.yaml'
+          ignoreMissingValueFiles: true
+          parameters:
+            - name: global.tenant
+              value: '{{index .metadata.labels "saas-fleet/tenant"}}'
+            - name: global.tier
+              value: '{{index .metadata.labels "saas-fleet/tier"}}'
+      destination:
+        name: '{{.name}}'
+        namespace: saas-fleet
+      syncPolicy:
+        automated: {prune: true, selfHeal: true}
+        syncOptions: [CreateNamespace=true]

@@ -17,7 +17,7 @@
 - Instances: Argo CD `se-demo-iac` (`argo.akpdemoapps.link`, id `e96rrp7fide5qg83`), Kargo `se-demo-iac-kargo` (`kargo.akpdemoapps.link`, id `yz0qxt8l0dixl8rc`), org `demo`.
 - All Kargo work runs on self-hosted shards (Ada, 2026-12-09): one self-hosted Kargo agent on `sf-internal-1`, shard name `sf-hub`, runs the Warehouse, every Stage, verification Jobs and air-gapped packaging. Nothing runs on `sedemo-primary`. Optional second shard `sf-byoc-globex` (satellite) only after Ada's written answer confirms egress-only promotions.
 - Tier label values, exactly: `internal`, `multi-tenant`, `single-tenant`, `byoc-egress`. Labels: `saas-fleet/tier`, `saas-fleet/tenant`, `saas-fleet/region`.
-- Clusters: `sf-internal-1` (internal, tenant `shared`), `sf-mt-shared-1` (multi-tenant, `shared`), `sf-st-acme` (single-tenant, `acme`), `sf-byoc-globex` (byoc-egress, `globex`); live: `sf-st-initech` (single-tenant, `initech`). Made-up tenant names only.
+- Clusters: `sf-internal-1` (internal, tenant `shared`), `sf-mt-shared-1` (multi-tenant, `shared`), `sf-st-acme` (single-tenant, `acme`), `sf-byoc-globex` (byoc-egress, `globex`); air-gapped, never registered with Akuity: `sf-airgap-hooli` (tenant `hooli`); live: `sf-st-initech` (single-tenant, `initech`). Made-up tenant names only.
 - Labels are added only after the cluster agent reports healthy (second `--upsert` call).
 - The ApplicationSet selector is an explicit `In` list of the four tier values; never `clusters: {}`.
 - Git source branch for Argo CD and Kargo during the build: `feature/saas-fleet`. Kargo writes only under `demos/saas-fleet/tiers/`.
@@ -241,20 +241,25 @@ demos/saas-fleet/
 - [ ] **Step 1: Check.** Promote byoc-egress to `0.2.0`; `./state.sh --brief` shows `sf-byoc-globex Synced Healthy 0.2.0`; Akuity cluster view shows the agent healthy with no inbound connection configured. Record what status comes back (sync, health, resource tree, events) for the talk track.
 - [ ] **Step 2:** Commit `saas-fleet: byoc egress approval`.
 
-### Task 10: Air-gapped packaging gate
+### Task 10: Air-gapped customer (sf-airgap-hooli) and packaging gate
+
+Added 2026-12-09 (Ada: BYOC will most likely be an air-gapped customer). Takes priority over Task 7b.
 
 **Files:**
-- Create: `demos/saas-fleet/mirror.sh`
-- Modify: `demos/saas-fleet/manifests/kargo-tasks.yaml` (PromotionTask `package-airgap`), `kargo-stages.yaml` (Stage `byoc-airgap` from byoc-egress, no verification)
+- Create: `demos/saas-fleet/airgap/kind.yaml` (containerd `config_path = "/etc/containerd/certs.d"`), `demos/saas-fleet/airgap/hosts/{docker.io,quay.io,ghcr.io}/hosts.toml` (mirror to `http://sf-airgap-registry:5000`), `demos/saas-fleet/airgap/argocd-app.yaml` (in-site Application), `demos/saas-fleet/airgap-setup.sh`, `demos/saas-fleet/mirror.sh`, `demos/saas-fleet/offline.sh` (iptables `raw` table outage, adapted from `demos/edge-offline/outage.sh` mode `offline`)
+- Modify: `demos/saas-fleet/manifests/kargo-tasks.yaml` (PromotionTask `package-airgap`), `kargo-stages.yaml` (Stage `byoc-airgap` from byoc-egress, `shard: sf-hub`, no verification, manual promotion)
 
 **Interfaces:**
-- Produces: `package-airgap`: `helm-template` of `tiers/single-tenant` values with the Freight chart version -> `oras push ghcr.io/akuity/saas-fleet/saas-bundle:<version>` (shared `oras-push` step from `kargo-shared/oras-push.yaml`) -> output digest in the promotion message; manual approval text with `skopeo copy docker://ghcr.io/akuity/saas-fleet/saas-bundle:<v> oci-archive:bundle-<v>.tar` and the import command.
-- Produces: `mirror.sh <version>`: starts `registry:2` as container `sf-airgap-registry` on port 5050 if absent; `oras cp ghcr.io/akuity/saas-fleet/saas-bundle:<v> localhost:5050/saas-bundle:<v>`; prints both digests.
+- Produces: `airgap-setup.sh` (called by `00-setup.sh`): registry container `sf-airgap-registry` (`registry:2`) on the `kind` Docker network, host port 5050; kind cluster `sf-airgap-hooli` from `airgap/kind.yaml`; hosts.toml copied into the node; OSS Argo CD core install (version matching `v3.5.9`, pinned manifest URL) pulled while online; Application `saas-airgap` in-site with source `oci://sf-airgap-registry:5000/saas-bundle`, `targetRevision: latest-approved`, `path: .`, insecure OCI repo secret, automated sync; then `offline.sh sf-airgap-hooli on`. Not registered with Akuity in any form.
+- Produces: `package-airgap`: `helm-template` of `tiers/single-tenant` with the Freight chart version and tenant `hooli` -> rendered manifests plus `images.txt` (every image in the render) -> `oras push ghcr.io/akuity/saas-fleet/saas-bundle:<version>` (shared `oras-push` step) -> digest in the promotion message. Manual approval text: the transfer steps with skopeo equivalents (`skopeo copy docker://ghcr.io/akuity/saas-fleet/saas-bundle:<v> oci-archive:bundle-<v>.tar`, then import into the site registry), plus every image in `images.txt`.
+- Produces: `mirror.sh <version>` (plays the customer's transfer): `oras cp` the bundle to `localhost:5050/saas-bundle:<v>` and tag `latest-approved`; `oras cp` each image in `images.txt` to `localhost:5050/<same path>:<tag>`; prints source and mirror digests. Runs on the laptop, the stand-in for the approved transfer path.
+- Produces: `offline.sh <cluster> on|off|status`: on blocks all traffic leaving the node except the kind network; status runs a check pod that tries ghcr.io, the Akuity agent host and `sf-airgap-registry:5000`.
 
-- [ ] **Step 1: Failing check.** `./mirror.sh 0.2.0` prints two equal digests. Fails before byoc-airgap has run.
-- [ ] **Step 2:** Write task, stage and script; promote byoc-airgap to `0.2.0`.
-- [ ] **Step 3: Passing check.** Digests equal; Kargo shows the approval message with the commands.
-- [ ] **Step 4:** Commit `saas-fleet: air-gapped packaging gate`.
+- [ ] **Step 1: Failing check (offline is real).** `./offline.sh sf-airgap-hooli status` shows ghcr.io and Akuity unreachable and the site registry reachable. Fails before setup.
+- [ ] **Step 2: Failing check (release reaches the site).** After promoting byoc-airgap to `0.2.0` and `./mirror.sh 0.2.0`: `kubectl --context kind-sf-airgap-hooli -n argocd get application saas-airgap -o jsonpath='{.status.sync.status} {.status.health.status}'` is `Synced Healthy` and ConfigMap `saas-info` in namespace `saas-fleet` shows `TENANT=hooli` and chart `0.2.0`, all while `offline.sh status` still reports offline.
+- [ ] **Step 3:** Write airgap setup, offline script, task, stage and mirror script.
+- [ ] **Step 4: Passing checks.** Steps 1 and 2 pass; mirror digests equal source digests; Kargo shows the approval with the transfer commands; the Akuity cluster list has no `sf-airgap-hooli` (nothing reports back, as the talk track says).
+- [ ] **Step 5:** Commit `saas-fleet: air-gapped customer and packaging gate`.
 
 ### Task 11: Teardown, README and full run-through
 

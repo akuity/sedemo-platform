@@ -17,6 +17,14 @@ app_field() {
     | jq -r "$2 // empty"
 }
 
+# appset_count <appset-file>: how many Applications the ApplicationSet would
+# generate now. `argocd appset generate -o json` prints a bare object for one
+# app and nothing for none, so slurp the stream before counting.
+appset_count() {
+  argocd --argocd-context "${ARGOCD_CONTEXT:-argo.akpdemoapps.link}" appset generate "$1" -o json 2>/dev/null \
+    | jq -s '[.[] | if type == "array" then .[] else . end | select(. != null)] | length'
+}
+
 # tier_version <tier>: the bootstrap chart version a tier pins in Git.
 tier_version() {
   yq -r '.dependencies[] | select(.name == "saas-bootstrap") | .version' \
