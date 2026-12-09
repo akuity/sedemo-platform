@@ -1,0 +1,18 @@
+# The bootstrap chart registry (sf-registry on the kind network, standing in
+# for Traversal's ECR). No credentials. Plain HTTP, because it is a local
+# registry:2 container; each cluster's agent renders the chart in-cluster, so
+# only the clusters on the kind network ever reach it.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: repo-saas-fleet-charts
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  name: saas-fleet-charts
+  type: helm
+  enableOCI: "true"
+  insecureOCIForceHttp: "true"
+  url: sf-registry:5000/saas-fleet
+  project: saas-fleet

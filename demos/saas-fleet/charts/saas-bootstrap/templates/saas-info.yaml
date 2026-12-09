@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: saas-info
+data:
+  CHART_VERSION: {{ .Chart.Version | quote }}
+  TENANT: {{ .Values.global.tenant | default "unset" | quote }}
+  TIER: {{ .Values.global.tier | default "unset" | quote }}

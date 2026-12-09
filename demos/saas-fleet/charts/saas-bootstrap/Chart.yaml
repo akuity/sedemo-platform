@@ -1,0 +1,5 @@
+apiVersion: v2
+name: saas-bootstrap
+description: Stand-in for a product bootstrap chart that pins every child chart version. One version = one release.
+type: application
+version: 0.0.1

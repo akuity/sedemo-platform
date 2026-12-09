@@ -12,7 +12,13 @@ DOCKER_DEFAULT_PLATFORM="linux/$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm6
 SF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_URL="https://github.com/akuity/sedemo-platform"
 : "${GIT_BRANCH:=feature/saas-fleet}"
-CHART_REPO="oci://ghcr.io/akuity/saas-fleet"
+# Chart registry: a registry:2 container on the kind network, standing in for
+# Traversal's ECR. Each cluster's Akuity agent renders manifests in-cluster, so
+# Argo CD reaches it by container name; the laptop pushes through the host port.
+REGISTRY_NAME="sf-registry"
+REGISTRY_HOST_PORT=5001
+CHART_REPO="oci://${REGISTRY_NAME}:5000/saas-fleet"            # what clusters use
+CHART_PUSH_REPO="oci://localhost:${REGISTRY_HOST_PORT}/saas-fleet"  # what the laptop pushes to
 PROJECT="saas-fleet"
 SHARD="sf-hub"            # self-hosted Kargo agent, runs on sf-internal-1
 SHARD_CLUSTER="sf-internal-1"
