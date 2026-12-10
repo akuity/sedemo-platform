@@ -4,6 +4,8 @@
 #   outage.sh <site> link-down   drop traffic to the Akuity control planes (Argo CD + Kargo) only;
 #                                Git, registries and in-site services stay reachable
 #   outage.sh <site> offline     drop everything leaving the site (internet gone; in-site traffic still works)
+#   outage.sh <site> airgap      offline, but DNS to the node resolver still answers (an air-gapped
+#                                site has its own DNS; it resolves the site registry by name)
 #   outage.sh <site> restore     remove all outage rules
 #   outage.sh <site> status
 #
@@ -14,7 +16,7 @@
 # traffic for policy-selected pods (all Akuity/Kargo agent pods), silently ending
 # outages. kubectl from the laptop keeps working throughout.
 set -euo pipefail
-SITE="${1:?site, e.g. edge-sr-on}"; MODE="${2:?link-down|offline|restore|status}"
+SITE="${1:?site, e.g. edge-sr-on}"; MODE="${2:?link-down|offline|airgap|restore|status}"
 # shellcheck source=lib.sh
 source "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 NODE="$(knode "${SITE}")"
@@ -50,7 +52,7 @@ case "${MODE}" in
       ipt -A EDGE-OUTAGE -d "${ip}" -j DROP
     done
     ;;
-  offline)
+  offline|airgap)
     reset_chain ipt
     for cidr in 127.0.0.0/8 "${POD_CIDR}" "${SVC_CIDR}" "$(kind_subnet 4)"; do
       ipt -A EDGE-OUTAGE -d "${cidr}" -j RETURN
@@ -58,6 +60,14 @@ case "${MODE}" in
     # API server replies to the laptop (port-forwarded connections can arrive
     # from outside the kind subnet), so kubectl keeps working.
     ipt -A EDGE-OUTAGE -p tcp --sport 6443 -j RETURN
+    if [[ "${MODE}" == airgap ]]; then
+      # DNS only, to the node's resolver (OrbStack: 0.250.250.254, DNATed to
+      # Docker's resolver after the raw table sees it). Lookups of outside
+      # names may answer; connections to them are still dropped below.
+      for ns in $(docker exec "${NODE}" awk '/^nameserver/ {print $2}' /etc/resolv.conf | grep -v ':'); do
+        for proto in udp tcp; do ipt -A EDGE-OUTAGE -d "${ns}" -p "${proto}" --dport 53 -j RETURN; done
+      done
+    fi
     ipt -A EDGE-OUTAGE -j DROP
     reset_chain ip6t
     for cidr in ::1/128 fe80::/10 "$(kind_subnet 6)"; do

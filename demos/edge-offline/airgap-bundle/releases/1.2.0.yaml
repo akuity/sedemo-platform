@@ -1,0 +1,5 @@
+# Rollback: 1.0.0's content shipped as a newer release (the site always tracks the newest).
+images:
+  - docker.io/library/nginx:1.27.3-alpine
+apps:
+  - {name: web, chart: web, version: 1.0.0, namespace: web, values: {image: {tag: 1.27.3-alpine}, message: "release 1.2.0 (= 1.0.0)"}}
