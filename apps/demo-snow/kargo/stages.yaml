@@ -525,9 +525,6 @@ spec:
           outPath: ./out/base/manifests.yaml
       - task:
           name: push-manifests
-        retry:
-          maxAttempts: 3
-          delay: 2s
         vars:
         - name: sourceBranch
           value: rendered/demo-snow/prod

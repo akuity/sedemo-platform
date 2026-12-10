@@ -142,12 +142,18 @@ spec:
     - uses: git-push
       as: push
       if: ${{ vars.asPR != "true" }}
+      retry:
+        maxAttempts: 3
+        delay: 2s
       config:
         path: ${{ vars.path_out }}
         targetBranch: ${{ vars.targetBranch }}
     - uses: git-push
       as: pr-push
       if: ${{ vars.asPR == "true" }}
+      retry:
+        maxAttempts: 3
+        delay: 2s
       config:
         path: ${{ vars.path_out }}
         generateTargetBranch: true
