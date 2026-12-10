@@ -229,11 +229,18 @@ Finding: **an automatic rollback sets an auto-promotion hold** on the Stage (`st
 - Consumes: `sf-hub` shard (Task 1), charts (Task 4).
 - Produces: bad release variant `release.sh <v> --errors` using rollouts-demo `bad-red` (serves 5xx while Ready), so both failure modes exist: Degraded (`--bad`) and errors (`--errors`).
 
-- [ ] **Step 1: Failing check.** `make release-errors VERSION=0.4.0`: without the metric, internal verifies Successful (wrong). 
-- [ ] **Step 2:** Add Prometheus, load generator and the metric.
-- [ ] **Step 3: Passing check.** Same release: internal verification Failed on `error-rate`, automatic rollback to the last verified version; good release still verifies within 90s.
-- [ ] **Step 4:** If not passing by end of Monday, drop it and keep health-only verification (no change to the talk track beyond not claiming metrics).
-- [ ] **Step 5:** Commit `saas-fleet: error-rate verification`.
+- [x] ~~**Step 1: Failing check.**~~ Skipped: a run would carry a broken release to three tiers. Evidence instead: `bad-red` answers `/` with 200 (Ready) and 171 of 200 `/color` requests with 500, and `tier-healthy` checks only Synced/Healthy. `make release-errors VERSION=0.4.0`: without the metric, internal verifies Successful (wrong). 
+- [x] **Step 2:** Add Prometheus, load generator and the metric.
+- [x] **Step 3: Passing check.** Same release: internal verification Failed on `error-rate`, automatic rollback to the last verified version; good release still verifies within 90s.
+- [x] ~~**Step 4:**~~ not needed.** If not passing by end of Monday, drop it and keep health-only verification (no change to the talk track beyond not claiming metrics).
+- [x] **Step 5:** Commit `saas-fleet: error-rate verification`.
+
+**Result (2026-12-10):** Passed. Deviation (my call): no Prometheus. rollouts-demo exposes no request metrics, so Prometheus would also need an ingress controller on every tier cluster, on a VM already short of capacity. Instead `error-rate` is a second Job metric in `tier-healthy`: an init container waits until the tier is Synced/Healthy and lists its clusters, then a curl container sends 100 requests to each cluster's api on `<cluster>-control-plane:30080/color` (api Service is NodePort 30080 from 0.5.0) and fails at 5% or more non-2xx. That is the same threshold as `ingress-error-rate`; swapping in a Prometheus query is a one-block change. `make release-errors VERSION=<v>` publishes api `bad-red`.
+
+- Good 0.5.0 re-verified: both metrics pass, 0/100 failed, 66 s end to end.
+- `make release-errors VERSION=0.5.1`: `tier-healthy` PASS, `error-rate` FAIL (84/100 failed), Stage message `Metric "error-rate" assessed Failed`; automatic rollback to 0.5.0, verified 70 s after the Warehouse refresh; multi-tenant never promoted.
+- Fixed 0.5.2 + `make resume`: all three auto tiers in 87 s; each verification 14-19 s.
+- Not re-run: `--bad` (Degraded) with both metrics; `error-rate` then also fails after its 180 s wait, which does not change the outcome.
 
 ### Task 8: New environment, live
 

@@ -31,5 +31,16 @@ metadata:
   name: {{ .Chart.Name }}
   labels: {app.kubernetes.io/name: {{ .Chart.Name }}, app.kubernetes.io/part-of: saas-fleet}
 spec:
+  {{- with .Values.service.nodePort }}
+  # A fixed NodePort lets the error-rate check on the shard reach this
+  # service on <cluster>-control-plane:<nodePort> over the kind network.
+  type: NodePort
+  {{- end }}
   selector: {app.kubernetes.io/name: {{ .Chart.Name }}}
-  ports: [{name: http, port: 80, targetPort: http}]
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      {{- with .Values.service.nodePort }}
+      nodePort: {{ . }}
+      {{- end }}

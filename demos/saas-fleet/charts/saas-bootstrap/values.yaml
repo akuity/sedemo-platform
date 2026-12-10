@@ -2,7 +2,8 @@ global:
   tenant: ""
   tier: ""
 # Per-service values; release.sh sets image.tag from the release version.
-api: {image: {tag: blue}}
+# api is exposed on NodePort 30080 for the error-rate verification.
+api: {image: {tag: blue}, service: {nodePort: 30080}}
 worker: {image: {tag: blue}}
 web: {image: {tag: blue}}
 featureFlags: {}
