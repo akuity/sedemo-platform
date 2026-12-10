@@ -167,10 +167,12 @@ demos/saas-fleet/
 - Produces: `00-setup.sh` idempotent: kind clusters (skip existing), register, agent, wait healthy, label, `retry 3 akuity argocd apply` of appproject + applicationset, `retry 3 akuity kargo apply` of all `kargo-*.yaml`, create the `argocd-verify` secret if missing.
 - Produces: `state.sh [--brief]`: one line per `sf-*` cluster: tier, tenant, chart version from the app's `status.sync.revision` source, sync, health, agent version (`akuity argocd cluster get -o json | jq .agentState.version`).
 
-- [ ] **Step 1: Failing check.** `./state.sh --brief` lists 4 clusters, all `Synced Healthy 0.1.0`. Fails before setup.
-- [ ] **Step 2:** All four tiers pin `0.1.0`; write setup and state.
-- [ ] **Step 3: Passing checks.** `./00-setup.sh` then `./state.sh --brief` shows 4 lines `Synced Healthy 0.1.0`; `sf-st-acme` ConfigMap `saas-info` shows `TENANT=acme`; second `./00-setup.sh` run exits 0 and `git status` and app specs are unchanged (Review Focus: idempotent setup).
-- [ ] **Step 4:** Commit `saas-fleet: tiers, envs and four-cluster setup`.
+- [x] **Step 1: Failing check.** `./state.sh --brief` lists 4 clusters, all `Synced Healthy 0.1.0`. Fails before setup.
+- [x] **Step 2:** All four tiers pin `0.1.0`; write setup and state.
+- [x] **Step 3: Passing checks.** `./00-setup.sh` then `./state.sh --brief` shows 4 lines `Synced Healthy 0.1.0`; `sf-st-acme` ConfigMap `saas-info` shows `TENANT=acme`; second `./00-setup.sh` run exits 0 and `git status` and app specs are unchanged (Review Focus: idempotent setup).
+- [x] **Step 4:** Commit `saas-fleet: tiers, envs and four-cluster setup`.
+
+**Result (2026-12-10):** four environments Synced/Healthy on 0.1.0; overrides visible (acme api 48Mi, multi-tenant web x2, globex worker 0). Second `00-setup.sh` run: exit 0 in 50 s, app specs unchanged. Capacity: the laptop VM (10 CPUs) saturated at load ~440 with the unrelated `waves` cluster thrashing disk; stopping it fixed it. Agent manifest apply now retries (an API server returned EOF while recovering).
 
 ### Task 6: Kargo project, release across tiers
 

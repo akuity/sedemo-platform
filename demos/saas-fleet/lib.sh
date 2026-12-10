@@ -75,6 +75,12 @@ require_kargo_demo() {
   fi
 }
 
+# apply_agent <name>: fetch and apply the cluster's Argo CD agent manifests.
+apply_agent() {
+  akuity argocd cluster get-agent-manifests "${CD[@]}" "$1" \
+    | kubectl --context "$(kctx "$1")" apply -f - >/dev/null
+}
+
 # register_cluster <name> <tier> <tenant>: kind cluster, Akuity Argo CD agent,
 # then labels. Labels go on only after the agent is healthy, so the
 # ApplicationSet never syncs into a half-installed agent. Safe to re-run.
@@ -83,8 +89,7 @@ register_cluster() {
   grep -qx "${name}" <<<"$(kind get clusters 2>/dev/null)" \
     || kind create cluster --name "${name}" --wait 120s
   retry 3 akuity argocd cluster create "${name}" "${CD[@]}" --upsert >/dev/null
-  akuity argocd cluster get-agent-manifests "${CD[@]}" "${name}" \
-    | kubectl --context "$(kctx "${name}")" apply -f - >/dev/null
+  retry 3 apply_agent "${name}"
   wait_healthy "argocd agent ${name}" akuity argocd cluster get "${CD[@]}" "${name}"
   retry 3 akuity argocd cluster create "${name}" "${CD[@]}" --upsert \
     --label "saas-fleet/tier=${tier}" --label "saas-fleet/tenant=${tenant}" \
