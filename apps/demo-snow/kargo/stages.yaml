@@ -542,7 +542,7 @@ spec:
                 kargo.akuity.io/stage: prod-${{ vars.region }}
       - as: cause-demo-failure
         uses: fail
-        if: ${{ ctx.targetFreight.name endsWith "red" }}
+        if: ${{ imageFrom(vars.imageRepo).Tag endsWith "red" }}
       - task:
           name: close-change-task
 
