@@ -568,6 +568,8 @@ spec:
       - prod-amer-east
       - prod-amer-west
       availabilityStrategy: All
+      autoPromotionOptions:
+        selectionPolicy: MatchUpstream
   promotionTemplate:
     spec:
       steps:
