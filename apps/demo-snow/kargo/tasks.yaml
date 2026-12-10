@@ -7,6 +7,7 @@ metadata:
 spec:
   vars:
   - name: region_snow_field
+    value: "snow-task-${{ ctx.stage }}"
   steps:
   - as: get-snow-parent-change
     config:
@@ -47,6 +48,7 @@ metadata:
 spec:
   vars:
   - name: region_snow_field
+    value: "snow-task-${{ ctx.stage }}"
   steps:
   - as: snow-ct-close
     if: '${{ always() }}'

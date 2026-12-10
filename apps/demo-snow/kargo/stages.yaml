@@ -308,9 +308,9 @@ spec:
                 snow-url: "${{ sharedSecret('kargo-step-snow').instanceURL }}/change_request.do?sys_id=${{ outputs['snowcreate'].sys_id }}"
                 snow-chg: "${{ outputs['snowcreate'].number }}"
                 snow-id: "${{ outputs['snowcreate'].sys_id }}"
-                snow-east-task: "${{ outputs['create-snow-task-amer-east'].sys_id }}"
-                snow-west-task: "${{ outputs['create-snow-task-amer-west'].sys_id }}"
-                snow-emea-task: "${{ outputs['create-snow-task-emea'].sys_id }}"
+                snow-task-prod-amer-east: "${{ outputs['create-snow-task-amer-east'].sys_id }}"
+                snow-task-prod-amer-west: "${{ outputs['create-snow-task-amer-west'].sys_id }}"
+                snow-task-prod-emea: "${{ outputs['create-snow-task-emea'].sys_id }}"
       - as: snow-wait-for-condition
         config:
           # wait for "Implment" state
