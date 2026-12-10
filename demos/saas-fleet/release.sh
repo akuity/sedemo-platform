@@ -2,14 +2,16 @@
 # Package and push one version of the bootstrap chart: the stand-in for
 # publishing a product release.
 #   ./release.sh <version>          a good release
-#   ./release.sh <version> --bad    api never becomes Ready (verification fails)
+#   ./release.sh <version> --bad    api never becomes Ready (health check fails)
+#   ./release.sh <version> --errors api is Ready but most requests return 500
+#                                   (only the error-rate check catches it)
 # Needs: the sf-registry container (00-setup.sh starts it).
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
 source "${DIR}/lib.sh"
 
-version="${1:?usage: release.sh <version> [--bad]}"
+version="${1:?usage: release.sh <version> [--bad|--errors]}"
 bad="${2:-}"
 work="$(mktemp -d)"; trap 'rm -rf "${work}"' EXIT
 
@@ -26,6 +28,11 @@ done
 if [[ "${bad}" == "--bad" ]]; then
   # Only in this packaged version: the api readiness probe can never pass.
   yq -i '.api.readinessPath = "/not-there"' "${work}/saas-bootstrap/values.yaml"
+elif [[ "${bad}" == "--errors" ]]; then
+  # rollouts-demo bad-red: / answers 200 (so Ready), /color mostly 500.
+  yq -i '.api.image.tag = "bad-red"' "${work}/saas-bootstrap/values.yaml"
+elif [[ -n "${bad}" ]]; then
+  echo "unknown option ${bad}" >&2; exit 2
 fi
 # Child charts are local file:// dependencies, vendored into the package.
 if yq -e '.dependencies' "${work}/saas-bootstrap/Chart.yaml" >/dev/null 2>&1; then

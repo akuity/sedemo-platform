@@ -3,5 +3,7 @@ image:
   tag: blue
 replicas: 1
 readinessPath: /
+service:
+  nodePort: null   # set to expose on a fixed NodePort
 resources:
   requests: {cpu: 10m, memory: 32Mi}

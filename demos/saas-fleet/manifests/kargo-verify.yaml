@@ -1,14 +1,26 @@
 # tier-healthy: post-promotion verification for every saas-fleet Stage.
+# Two metrics, run side by side as Jobs on the sf-hub shard (sf-internal-1,
+# namespace akuity):
 #
-# Runs as a Job on the sf-hub shard (sf-internal-1, namespace akuity). It
-# hard-refreshes every Argo CD app labelled with the tier, so timing does not
-# depend on Git polling or a webhook, then waits until all of them are Synced
-# and Healthy. It fails, never passes vacuously, when the tier has no apps.
+# tier-healthy  hard-refreshes every Argo CD app labelled with the tier, so
+#               timing does not depend on Git polling or a webhook, then waits
+#               until all of them are Synced and Healthy. Catches a release
+#               that never becomes Ready (release.sh --bad).
+# error-rate    waits the same way, then sends 100 requests to the api of
+#               every cluster in the tier (<cluster>-control-plane:30080 on
+#               the kind network) and fails at 5% or more non-2xx, the same
+#               threshold as kargo-wave-rollout-demo's ingress-error-rate.
+#               Catches a release that is Ready but broken (release.sh
+#               --errors). In production this is a Prometheus or Datadog
+#               query; a Job keeps the demo free of an ingress and Prometheus.
 #
-# Secret saas-fleet-argocd-verify (key token: a token for the saas-fleet
-# AppProject role verify) is created by 00-setup.sh in sf-internal-1/akuity.
-# It is never committed. argocd v3.6 prints the token on stderr and has no
-# --description flag, so capture 2>&1 and keep only the JWT line, never echo it.
+# Both fail, never pass vacuously, when the tier has no apps.
+#
+# Credentials saas-fleet-argocd-verify (key token: a token for the saas-fleet
+# AppProject role verify) are Kargo generic credentials in the saas-fleet
+# project, created by 00-setup.sh. Kargo copies them into the shard for the
+# Job under a suffixed name. Never committed. argocd v3.6 prints the token on
+# stderr, so setup captures 2>&1 and keeps only the JWT line, never echoes it.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -66,3 +78,75 @@ spec:
                           echo "FAIL: tier ${TIER} did not become synced and healthy (Degraded, or ${TIMEOUT}s timeout)"
                           exit 1
                         fi
+    - name: error-rate
+      count: 1
+      failureLimit: 0
+      provider:
+        job:
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: 300
+            template:
+              spec:
+                restartPolicy: Never
+                volumes: [{name: work, emptyDir: {}}]
+                initContainers:
+                  # Wait for the tier to be live, then write its cluster names.
+                  - name: targets
+                    image: quay.io/argoproj/argocd:v3.5.9
+                    volumeMounts: [{name: work, mountPath: /work}]
+                    env:
+                      - {name: TIER, value: "{{args.tier}}"}
+                      - {name: TIMEOUT, value: "{{args.timeout}}"}
+                      - {name: ARGOCD_SERVER, value: argo.akpdemoapps.link}
+                      - {name: ARGOCD_OPTS, value: --grpc-web}
+                      - name: ARGOCD_AUTH_TOKEN
+                        valueFrom:
+                          secretKeyRef: {name: saas-fleet-argocd-verify, key: token}
+                    command: [/bin/sh, -c]
+                    args:
+                      - |
+                        set -eu
+                        sel="saas-fleet/tier=${TIER}"
+                        apps="$(argocd app list -p saas-fleet -l "${sel}" -o name)"
+                        [ -n "${apps}" ] || { echo "FAIL: no apps in tier ${TIER}"; exit 1; }
+                        for app in ${apps}; do
+                          argocd app get "${app}" --hard-refresh >/dev/null
+                        done
+                        argocd app wait -l "${sel}" --sync --health --timeout "${TIMEOUT}" >/dev/null \
+                          || { echo "FAIL: tier ${TIER} not synced and healthy, error rate not measured"; exit 1; }
+                        # App saas-fleet-<cluster> runs on kind node <cluster>-control-plane.
+                        for app in ${apps}; do
+                          echo "${app##*/saas-fleet-}"
+                        done > /work/clusters
+                containers:
+                  - name: error-rate
+                    image: docker.io/curlimages/curl:8.11.1
+                    volumeMounts: [{name: work, mountPath: /work}]
+                    env:
+                      - {name: TIER, value: "{{args.tier}}"}
+                      - {name: REQUESTS, value: "100"}
+                      - {name: MAX_PCT, value: "5"}
+                    command: [/bin/sh, -c]
+                    args:
+                      - |
+                        set -u
+                        rc=0
+                        for c in $(cat /work/clusters); do
+                          url="http://${c}-control-plane:30080/color"
+                          bad=0; i=0
+                          while [ "${i}" -lt "${REQUESTS}" ]; do
+                            code="$(curl -s -o /dev/null -m 2 -w '%{http_code}' "${url}")"
+                            case "${code}" in 2??) ;; *) bad=$((bad + 1)) ;; esac
+                            i=$((i + 1))
+                          done
+                          pct=$((bad * 100 / REQUESTS))
+                          if [ "${pct}" -ge "${MAX_PCT}" ]; then
+                            echo "FAIL: ${c} ${bad}/${REQUESTS} requests failed (${pct}% >= ${MAX_PCT}%)"
+                            rc=1
+                          else
+                            echo "ok:   ${c} ${bad}/${REQUESTS} requests failed (${pct}%)"
+                          fi
+                        done
+                        [ "${rc}" -eq 0 ] && echo "PASS: tier ${TIER} error rate under ${MAX_PCT}%"
+                        exit "${rc}"
