@@ -369,7 +369,8 @@ spec:
       - name: region
         value: amer-east
       steps:
-      - validate-change-task
+      - task:
+          name: validate-change-task
       - task:
           name: prepare-workdir
         vars  :
@@ -403,7 +404,8 @@ spec:
               matchLabels:
                 app.kubernetes.io/part-of: demo-snow
                 kargo.akuity.io/stage: prod-${{ vars.region }}
-      - close-change-task
+      - task:
+          name: close-change-task
 
      
 
@@ -437,7 +439,8 @@ spec:
       - name: region
         value: amer-west
       steps:
-      - validate-change-task
+      - task:
+          name: validate-change-task
       - task:
           name: prepare-workdir
         vars:
@@ -470,7 +473,8 @@ spec:
               matchLabels:
                 app.kubernetes.io/part-of: demo-snow
                 kargo.akuity.io/stage: prod-${{ vars.region }}
-      - close-change-task
+      - task:
+          name: close-change-task
 
 ---
 apiVersion: kargo.akuity.io/v1alpha1
@@ -502,7 +506,8 @@ spec:
       - name: region
         value: emea
       steps:
-      - validate-change-task
+      - task:
+          name: validate-change-task
       - task:
           name: prepare-workdir
         vars:
@@ -541,7 +546,8 @@ spec:
       - as: cause-demo-failure
         uses: fail
         if: ${{ ctx.targetFreight.name endsWith "red" }}
-      - close-change-task
+      - task:
+          name: close-change-task
 
 
 
