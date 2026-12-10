@@ -30,7 +30,7 @@ spec:
     uses: snow-query-records
   - uses: fail
     as: no-change-task
-    if: '${{ len(task.outputs["get-snow-task-region"].record) <1  or len(task.outputs["get-snow-parent-change"].record) <1  }}'
+    if: '${{ string(task.outputs?.["get-snow-task-region"]?.active) != "true" or string(task.outputs?.["get-snow-parent-change"]?.active) != "true" }}'
     config:
       message: "No open change task found for freight ${{ ctx.targetFreight.name }}.  THis freight must succeed in prod gate stage first for approval."
 
