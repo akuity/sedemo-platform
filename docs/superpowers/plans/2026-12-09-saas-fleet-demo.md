@@ -129,12 +129,14 @@ demos/saas-fleet/
 - Produces: `AnalysisTemplate tier-healthy` in namespace `saas-fleet`, arg `tier`, secret `argocd-verify` key `token`. Job image `quay.io/argoproj/argocd:v3.5.9`. Behaviour: list apps with `-l saas-fleet/tier=<tier>`; fail with message `no apps in tier <tier>` if empty; `argocd app get <each> --hard-refresh`; `argocd app wait -l saas-fleet/tier=<tier> --sync --health --timeout 180`; exit code is the verdict.
 - Produces: token creation: `argocd proj role create-token saas-fleet verify` -> `kargo create generic-credentials` or `kubectl`-free equivalent storing `argocd-verify` in project `saas-fleet`.
 
-- [ ] **Step 1: Failing check.** With no template applied, `kargo verify stage` is not possible; instead apply the template and run an AnalysisRun for tier `byoc-egress` (no clusters). Expected: Failed, message contains `no apps in tier byoc-egress`.
-- [ ] **Step 2: Passing check.** AnalysisRun for tier `internal` (healthy from Task 2). Expected: Successful within 60s.
-- [ ] **Step 3: Failing release check.** Point `tiers/internal` at a chart version whose ConfigMap is replaced by a Deployment that never becomes Ready (temporary `0.0.2-bad`); AnalysisRun for `internal`. Expected: Failed within 180s. Restore `0.0.1`.
-- [ ] **Step 3b: Git push from the self-hosted shard.** A throwaway Stage on shard `sf-hub` with `git-clone` (branch `feature/saas-fleet`) -> write `demos/saas-fleet/tiers/.spike` -> `git-commit` -> `git-push`. Expected: Promotion Succeeded and the commit is on `origin/feature/saas-fleet` (shared `sedemo-kargo-bot-creds` reach the self-hosted agent). If not: create project-level git credentials with `kargo create credentials --project saas-fleet --git` from the same GitHub App or a PAT Ada supplies; never print the secret. Delete the throwaway Stage and file afterwards.
-- [ ] **Step 4: Decision gate (end of Day 1).** All outcomes as expected: keep the design. Otherwise switch to the fallback from the spec (one parent app per tier, `argocd-update` on four fixed names), tell Ada, and update Tasks 5 to 7.
-- [ ] **Step 5:** Commit `saas-fleet: spike tier verification job`.
+- [x] **Step 1: Failing check.** With no template applied, `kargo verify stage` is not possible; instead apply the template and run an AnalysisRun for tier `byoc-egress` (no clusters). Expected: Failed, message contains `no apps in tier byoc-egress`.
+- [x] **Step 2: Passing check.** AnalysisRun for tier `internal` (healthy from Task 2). Expected: Successful within 60s.
+- [x] **Step 3: Failing release check.** Point `tiers/internal` at a chart version whose ConfigMap is replaced by a Deployment that never becomes Ready (temporary `0.0.2-bad`); AnalysisRun for `internal`. Expected: Failed within 180s. Restore `0.0.1`.
+- [x] **Step 3b: Git push from the self-hosted shard.** A throwaway Stage on shard `sf-hub` with `git-clone` (branch `feature/saas-fleet`) -> write `demos/saas-fleet/tiers/.spike` -> `git-commit` -> `git-push`. Expected: Promotion Succeeded and the commit is on `origin/feature/saas-fleet` (shared `sedemo-kargo-bot-creds` reach the self-hosted agent). If not: create project-level git credentials with `kargo create credentials --project saas-fleet --git` from the same GitHub App or a PAT Ada supplies; never print the secret. Delete the throwaway Stage and file afterwards.
+- [x] **Step 4: Decision gate (end of Day 1).** All outcomes as expected: keep the design. Otherwise switch to the fallback from the spec (one parent app per tier, `argocd-update` on four fixed names), tell Ada, and update Tasks 5 to 7.
+- [x] **Step 5:** Commit `saas-fleet: spike tier verification job`.
+
+**Result (2026-12-10):** all checks as expected; design kept. Kargo forbids hand-made AnalysisRuns, so Steps 1 to 3 ran the template Job spec directly on sf-internal-1/akuity; the Stage path is exercised in Task 6. The Warehouse on sf-hub also discovers charts from the plain-HTTP sf-registry. Token: argocd v3.6 prints it on stderr and has no --description flag.
 
 ### Task 4: Bootstrap and child charts
 
