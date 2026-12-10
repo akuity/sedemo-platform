@@ -543,6 +543,9 @@ spec:
           outPath: ./out/base/manifests.yaml
       - task:
           name: push-manifests
+        retry:
+          maxAttempts: 3
+          delay: 2s
         vars:
         - name: sourceBranch
           value: rendered/demo-snow/prod
@@ -558,7 +561,19 @@ spec:
               matchLabels:
                 app.kubernetes.io/part-of: demo-snow
                 kargo.akuity.io/stage: prod-${{ vars.region }}
-
+      - as: snow-ct-close-failed
+        if: ${{ failure() }}
+        config:
+          credentials:
+            sharedSecretName: kargo-step-snow
+            type: basic
+          parameters:
+            state: "3"
+            close_notes: "Automatically closing change task after ${{ status('argocd-update') }} promotion to prod."
+            work_notes: "Automatically closing change task after ${{ status('argocd-update') }} promotion to prod."
+          tableName: change_task
+          ticketId: ${{ freightMetadata(ctx.targetFreight.name)['snow-emea-task']}}
+        uses: snow-update
       - as: snow-ct-close
         config:
           credentials:
