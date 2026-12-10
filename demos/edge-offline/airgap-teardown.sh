@@ -12,3 +12,4 @@ for site in edge-commissioned edge-airgap; do
   akuity argocd cluster delete "${CD[@]}" "${site}"
   kind delete cluster --name "${site}"
 done
+docker rm -f edge-airgap-registry >/dev/null 2>&1 || true
