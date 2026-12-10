@@ -369,6 +369,7 @@ spec:
       - name: region
         value: amer-east
       steps:
+      - validate-change-task
       - task:
           name: prepare-workdir
         vars  :
@@ -402,21 +403,7 @@ spec:
               matchLabels:
                 app.kubernetes.io/part-of: demo-snow
                 kargo.akuity.io/stage: prod-${{ vars.region }}
-
-      
-
-      - as: snow-ct-close
-        config:
-          credentials:
-            sharedSecretName: kargo-step-snow
-            type: basic
-          parameters:
-            state: "3"
-            close_notes: "Automatically closing change task after ${{ status('argocd-update') }} promotion to prod."
-            work_notes: "Automatically closing change task after ${{ status('argocd-update') }} promotion to prod."
-          tableName: change_task
-          ticketId: ${{ freightMetadata(ctx.targetFreight.name)['snow-east-task']}}
-        uses: snow-update
+      - close-change-task
 
      
 
@@ -450,6 +437,7 @@ spec:
       - name: region
         value: amer-west
       steps:
+      - validate-change-task
       - task:
           name: prepare-workdir
         vars:
@@ -482,19 +470,7 @@ spec:
               matchLabels:
                 app.kubernetes.io/part-of: demo-snow
                 kargo.akuity.io/stage: prod-${{ vars.region }}
-
-      - as: snow-ct-close
-        config:
-          credentials:
-            sharedSecretName: kargo-step-snow
-            type: basic
-          parameters:
-            state: "3"
-            close_notes: "Automatically closing change task after ${{ status('argocd-update') }} promotion to prod."
-            work_notes: "Automatically closing change task after ${{ status('argocd-update') }} promotion to prod."
-          tableName: change_task
-          ticketId: ${{ freightMetadata(ctx.targetFreight.name)['snow-west-task']}}
-        uses: snow-update
+      - close-change-task
 
 ---
 apiVersion: kargo.akuity.io/v1alpha1
@@ -526,6 +502,7 @@ spec:
       - name: region
         value: emea
       steps:
+      - validate-change-task
       - task:
           name: prepare-workdir
         vars:
@@ -561,31 +538,12 @@ spec:
               matchLabels:
                 app.kubernetes.io/part-of: demo-snow
                 kargo.akuity.io/stage: prod-${{ vars.region }}
-      - as: snow-ct-close-failed
-        if: ${{ failure() }}
-        config:
-          credentials:
-            sharedSecretName: kargo-step-snow
-            type: basic
-          parameters:
-            state: "3"
-            close_notes: "Automatically closing change task after ${{ status('argocd-update') }} promotion to prod."
-            work_notes: "Automatically closing change task after ${{ status('argocd-update') }} promotion to prod."
-          tableName: change_task
-          ticketId: ${{ freightMetadata(ctx.targetFreight.name)['snow-emea-task']}}
-        uses: snow-update
-      - as: snow-ct-close
-        config:
-          credentials:
-            sharedSecretName: kargo-step-snow
-            type: basic
-          parameters:
-            state: "3"
-            close_notes: "Automatically closing change task after ${{ status('argocd-update') }} promotion to prod."
-            work_notes: "Automatically closing change task after ${{ status('argocd-update') }} promotion to prod."
-          tableName: change_task
-          ticketId: ${{ freightMetadata(ctx.targetFreight.name)['snow-emea-task']}}
-        uses: snow-update
+      - as: cause-demo-failure
+        uses: fail
+        if: ${{ ctx.targetFreight.name endsWith "red" }}
+      - close-change-task
+
+
 
 
 ---
@@ -651,6 +609,7 @@ spec:
             type: basic
           parameters:
             state: "3"
+            close_code: "successful"
             close_notes: "Automatically closing testing task."
             work_notes: "Automatically closing testing task."
           tableName: change_request

@@ -1,3 +1,80 @@
+# This blocks a region unless freight has an open and valid change task in ServiceNow.  This is used in the prod stage to ensure that a change task is open before promoting to prod.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: validate-change-task
+  namespace: demo-snow
+spec:
+  steps:
+  - as: get-snow-parent-change
+    config:
+      credentials:
+        sharedSecretName: kargo-step-snow
+        type: basic
+      query:
+        ticketId: ${{ freightMetadata(ctx.targetFreight.name)['snow-chg']}}
+        state: "-1" #implement
+        change_task_type: "implementation"
+      tableName: change_request
+    uses: snow-query-records
+  - as: get-snow-task-region
+    config:
+      credentials:
+        sharedSecretName: kargo-step-snow
+        type: basic``
+      query:
+        change_request: ${{ freightMetadata(ctx.targetFreight.name)['snow-chg']}}
+        state: "1"
+        change_task_type: "implementation"
+      tableName: change_task
+    uses: snow-query-records
+  - fail: no-change-task
+    if: '${{ len(task.outputs["get-snow-task-region"].record) <1  or len(task.outputs["get-snow-parent-change"].record) <1  }}'
+    config:
+      message: "No open change task found for freight ${{ ctx.targetFreight.name }}.  THis freight must succeed in prod gate stage first for approval."
+
+
+---
+# This is used in each region tto close the child task.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: close-change-task
+  namespace: demo-snow
+spec:
+  steps:
+  - as: snow-ct-close
+    if: '${{ always() }}'
+    config:
+      credentials:
+        sharedSecretName: kargo-step-snow
+        type: basic
+      parameters:
+        state: "3"
+        close_code: '${{ success() ? "successful" : "unsuccessful" }}'
+        close_notes: "Automatically closing change task after ${{ status('argocd-update') }} promotion to prod."
+        work_notes: "Automatically closing change task after ${{ status('argocd-update') }} promotion to prod."
+      tableName: change_task
+      ticketId: ${{ freightMetadata(ctx.targetFreight.name)['snow-emea-task']}}
+    uses: snow-update
+  ## IMPORTANT: since the close stage won't run if the promotion fails, 
+  ## we need to move the change request to review and mark as unsuccessful
+  - as: move-snow-request-to-review
+    if: '${{ failure() }}'
+    config:
+      credentials:
+        sharedSecretName: kargo-step-snow
+        type: basic
+      parameters:
+        state: "0"
+        close_code: "unsuccessful"
+      tableName: change_request
+      ticketId: ${{ freightMetadata(ctx.targetFreight.name)['snow-id']}}
+    uses: snow-update
+
+
+
+---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: PromotionTask
 metadata:
