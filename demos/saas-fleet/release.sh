@@ -15,9 +15,16 @@ work="$(mktemp -d)"; trap 'rm -rf "${work}"' EXIT
 
 cp -R "${DIR}/charts/." "${work}/"
 yq -i ".version = \"${version}\"" "${work}/saas-bootstrap/Chart.yaml"
+# The release picks the image, so each version looks different on screen:
+# 0.1.x blue, 0.2.x green, 0.3.x yellow (rollouts-demo tags).
+minor="$(cut -d. -f2 <<<"${version}")"
+case "${minor}" in 1) color=blue ;; 2) color=green ;; 3) color=yellow ;; *) color=blue ;; esac
+for s in api worker web; do
+  yq -i ".${s}.image.tag = \"${color}\"" "${work}/saas-bootstrap/values.yaml"
+done
 if [[ "${bad}" == "--bad" ]]; then
   # Only in this packaged version: the api readiness probe can never pass.
-  [[ -f "${work}/api/values.yaml" ]] && yq -i '.readinessPath = "/not-there"' "${work}/api/values.yaml"
+  yq -i '.api.readinessPath = "/not-there"' "${work}/saas-bootstrap/values.yaml"
 fi
 # Child charts are local file:// dependencies, vendored into the package.
 if yq -e '.dependencies' "${work}/saas-bootstrap/Chart.yaml" >/dev/null 2>&1; then

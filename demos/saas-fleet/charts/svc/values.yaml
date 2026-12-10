@@ -1,0 +1,7 @@
+image:
+  repository: docker.io/argoproj/rollouts-demo
+  tag: blue
+replicas: 1
+readinessPath: /
+resources:
+  requests: {cpu: 10m, memory: 32Mi}
