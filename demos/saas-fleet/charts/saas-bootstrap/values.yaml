@@ -5,3 +5,4 @@ global:
 api: {image: {tag: blue}}
 worker: {image: {tag: blue}}
 web: {image: {tag: blue}}
+featureFlags: {}

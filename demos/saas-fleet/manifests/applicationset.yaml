@@ -35,7 +35,9 @@ spec:
         path: 'demos/saas-fleet/tiers/{{index .metadata.labels "saas-fleet/tier"}}'
         helm:
           releaseName: saas
+          # release values (from Kargo), then tier values, then the environment
           valueFiles:
+            - release-values.yaml
             - values.yaml
             - '../../envs/{{.name}}.yaml'
           ignoreMissingValueFiles: true

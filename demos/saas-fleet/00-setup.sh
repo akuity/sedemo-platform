@@ -12,6 +12,7 @@ require_kargo_demo
 echo "== Chart registry (${REGISTRY_NAME}) and the first release"
 docker inspect "${REGISTRY_NAME}" >/dev/null 2>&1 \
   || docker run -d --restart=always --name "${REGISTRY_NAME}" --network kind \
+       -e REGISTRY_STORAGE_DELETE_ENABLED=true \
        -p "127.0.0.1:${REGISTRY_HOST_PORT}:5000" registry:2 >/dev/null
 for _ in $(seq 1 20); do curl -sf -o /dev/null "http://localhost:${REGISTRY_HOST_PORT}/v2/" && break; sleep 1; done
 tags="$(curl -s "http://localhost:${REGISTRY_HOST_PORT}/v2/saas-fleet/saas-bootstrap/tags/list" | jq -r '.tags[]?' || true)"

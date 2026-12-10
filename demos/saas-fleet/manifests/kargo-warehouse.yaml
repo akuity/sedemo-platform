@@ -1,0 +1,22 @@
+# One Freight = one release: a bootstrap chart version (the product) plus the
+# commit of the values bundle (demos/saas-fleet/values). Runs on the sf-hub
+# shard, which reaches the chart registry on the kind network.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: bootstrap
+  namespace: saas-fleet
+spec:
+  shard: sf-hub
+  interval: 1m
+  subscriptions:
+    - chart:
+        repoURL: oci://sf-registry:5000/saas-fleet/saas-bootstrap
+        semverConstraint: ">=0.1.0"
+        discoveryLimit: 5
+    - git:
+        repoURL: https://github.com/akuity/sedemo-platform
+        branch: feature/saas-fleet
+        commitSelectionStrategy: NewestFromBranch
+        includePaths: [demos/saas-fleet/values]
+        discoveryLimit: 5

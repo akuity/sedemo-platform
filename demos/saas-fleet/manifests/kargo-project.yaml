@@ -5,3 +5,21 @@ apiVersion: kargo.akuity.io/v1alpha1
 kind: Project
 metadata:
   name: saas-fleet
+---
+# Waves: internal, multi-tenant and single-tenant follow on their own once
+# the tier before them has verified the Freight; BYOC egress-only waits for a
+# person. Every tier rolls itself back to its last verified Freight when a
+# promotion or its verification fails.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: saas-fleet
+  namespace: saas-fleet
+spec:
+  promotionPolicies:
+    - stageSelector: {name: byoc-egress}
+      autoPromotionEnabled: false
+      autoRollback: {}
+    - stageSelector: {name: "regex:^(internal|multi-tenant|single-tenant)$"}
+      autoPromotionEnabled: true
+      autoRollback: {}
