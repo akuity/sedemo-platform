@@ -1,0 +1,2 @@
+image: {repository: docker.io/library/nginx, tag: 1.27.3-alpine}
+message: unset

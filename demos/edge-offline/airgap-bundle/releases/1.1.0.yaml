@@ -1,0 +1,6 @@
+images:
+  - docker.io/library/nginx:1.27.4-alpine
+  - docker.io/library/busybox:1.37.0
+apps:
+  - {name: web, chart: web, version: 1.0.0, namespace: web, values: {image: {tag: 1.27.4-alpine}, message: "release 1.1.0"}}
+  - {name: worker, chart: worker, version: 1.0.0, namespace: worker, values: {}}

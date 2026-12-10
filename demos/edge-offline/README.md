@@ -175,6 +175,46 @@ The `akuity-agent` (tunnel) pods stay `0/1` forever at a never-connected site,
 and the `syncer` container logs connection errors every few seconds; neither
 stops reconciliation.
 
+### Delivering updates to the never-connected site (`airgap-bundle/`)
+
+One carried-in tarball per release delivers images, desired state and
+Application changes together, through one in-site registry. No Git at the site.
+
+```bash
+./outage.sh edge-airgap airgap            # offline, but the site keeps its own DNS
+airgap-bundle/site-registry.sh            # site registry + containerd mirrors (customer-side setup)
+airgap-bundle/bundle.sh 1.1.0             # connected side: out/bundle-1.1.0.tar
+airgap-bundle/import.sh out/bundle-1.1.0.tar   # inside: load it into the site registry
+kubectl --context kind-edge-airgap apply -f airgap-bundle/install/site-install.yaml   # once
+```
+
+- **Images:** `edge-airgap-registry` (registry:2 on the kind network) stands in for
+  the customer's JFrog. Containerd on the node mirrors docker.io, gcr.io, quay.io,
+  registry.k8s.io and ghcr.io to it (`hosts.toml`; kind's containerd needed
+  `config_path` set, which a customer's nodes would already have), so manifests
+  keep their public image names. Registry logs confirm the pulls came from it.
+- **Desired state:** a `fleet-release` Helm chart whose version is the release
+  and whose values pin every app's chart version and values (Traversal's
+  bootstrap-chart pattern), stored as OCI in the same registry.
+- **Application updates:** the only object created by hand is one root
+  Application (`site-install.yaml`, with the chart repository and project),
+  tracking `targetRevision: ">=1.0.0"`. It renders the app Applications, so a
+  release can add, change or remove apps.
+
+| Release | Change | Result |
+|---|---|---|
+| 1.0.0 | install: `web` on nginx 1.27.3 (not pre-loaded) | Synced/Healthy 5 s after the install manifest; import took 1 s |
+| 1.1.0 | `web` to nginx 1.27.4, new app `worker` (busybox) | **no operator action:** everything live 174 s after import (the normal poll) |
+| 1.2.0 | rollback: 1.0.0 content as a newer release, `worker` dropped | with one local hard refresh: `web` back on 1.27.3 in 5 s, `worker` pruned, all Synced/Healthy in 35 s |
+
+Notes: the root Application always takes the newest version in the registry,
+so rollback is a new release with old content, or pinning the root
+Application to an older version at the site. `outage.sh` gained an `airgap`
+mode: on OrbStack the node resolver (`0.250.250.254`) is translated to Docker's
+DNS only after the raw table, so `offline` also blocks in-site name lookups.
+Bundles are about 21 MB here; a real release with about 60 charts and their
+images will be far larger, so expect `oras` time per artifact to dominate.
+
 What a connected SR site receives (seen on `edge-commissioned`), worth knowing
 before shipping SR to customer sites:
 

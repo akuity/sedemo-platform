@@ -1,0 +1,40 @@
+# One-time install at the site, applied with kubectl inside the site after the
+# agent: the chart repository, the project, and the single root Application.
+# After this, every update arrives as a bundle in the site registry.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: repo-fleet-charts
+  namespace: akuity
+  labels: {argocd.argoproj.io/secret-type: repository}
+stringData:
+  name: fleet-charts
+  type: helm
+  enableOCI: "true"
+  insecureOCIForceHttp: "true"
+  url: edge-airgap-registry:5000/charts
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: fleet, namespace: akuity}
+spec:
+  description: Apps delivered by carried-in release bundles
+  sourceRepos: [edge-airgap-registry:5000/charts]
+  destinations: [{server: https://kubernetes.default.svc, namespace: '*'}]
+  clusterResourceWhitelist: [{group: '', kind: Namespace}]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fleet-release
+  namespace: akuity
+  labels: {cluster: edge-airgap}
+spec:
+  project: fleet
+  source:
+    repoURL: edge-airgap-registry:5000/charts
+    chart: fleet-release
+    targetRevision: ">=1.0.0"   # always the newest release in the site registry
+  destination: {server: https://kubernetes.default.svc, namespace: akuity}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}

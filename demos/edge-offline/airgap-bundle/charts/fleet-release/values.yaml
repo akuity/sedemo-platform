@@ -1,0 +1,3 @@
+chartRepo: edge-airgap-registry:5000/charts
+cluster: edge-airgap
+apps: []

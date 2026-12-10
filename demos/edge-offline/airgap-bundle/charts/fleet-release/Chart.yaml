@@ -1,0 +1,6 @@
+# The release: its version is the release version, and its values pin every
+# app's chart version and values. The one root Application at the site tracks
+# the newest version in the in-site registry.
+apiVersion: v2
+name: fleet-release
+version: 0.0.0 # set by airgap-bundle.sh from the release file
