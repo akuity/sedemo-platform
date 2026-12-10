@@ -568,8 +568,9 @@ spec:
       - prod-amer-east
       - prod-amer-west
       availabilityStrategy: All
-      #autoPromotionOptions:
-      #  selectionPolicy: MatchUpstream
+      # Multiple upstream stages cant use match
+      autoPromotionOptions:
+        selectionPolicy: NewestFreight
   promotionTemplate:
     spec:
       steps:
