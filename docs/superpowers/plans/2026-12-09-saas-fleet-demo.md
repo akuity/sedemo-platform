@@ -186,10 +186,13 @@ demos/saas-fleet/
 - Produces: PromotionTask `promote-tier` (var `tier`): `git-clone` branch `feature/saas-fleet` -> `yaml-update` `demos/saas-fleet/tiers/${{ vars.tier }}/Chart.yaml` key `dependencies.0.version` = `chartFrom(...).Version` -> `copy` `values/common.yaml` into `tiers/<tier>/values.yaml` keeping the tier block -> `git-commit` message `saas-fleet ${{ vars.tier }}: saas-bootstrap <version>` -> `git-push` (with pull-rebase; Review Focus: push race).
 - Produces: Stages `internal` (direct), `multi-tenant` (from internal), `single-tenant` (from multi-tenant), `byoc-egress` (from single-tenant), each `shard: sf-hub` (Warehouse `bootstrap` also `shard: sf-hub`), verification `tier-healthy` arg `tier`. ProjectConfig: autoPromotion on internal, multi-tenant, single-tenant; off on byoc-egress; `autoRollback: {}` on internal, multi-tenant, single-tenant, byoc-egress.
 
-- [ ] **Step 1: Failing check.** `./release.sh 0.2.0` (already pushed in Task 4: run `kargo refresh warehouse bootstrap --project saas-fleet`), then within 8 minutes `./state.sh --brief` shows internal, multi-tenant and single-tenant at `0.2.0` and byoc-egress at `0.1.0`. Fails before Stages exist.
-- [ ] **Step 2:** Write warehouse, task, stages, policies; apply with setup.
-- [ ] **Step 3: Passing check.** As Step 1, and `git log --oneline -n 3 origin/feature/saas-fleet` shows three `saas-fleet <tier>: saas-bootstrap 0.2.0` commits. Record the time per tier for the README.
-- [ ] **Step 4:** Commit `saas-fleet: kargo release across tiers`.
+- [x] **Step 1: Failing check.** `./release.sh 0.2.0` (already pushed in Task 4: run `kargo refresh warehouse bootstrap --project saas-fleet`), then within 8 minutes `./state.sh --brief` shows internal, multi-tenant and single-tenant at `0.2.0` and byoc-egress at `0.1.0`. Fails before Stages exist.
+- [x] **Step 2:** Write warehouse, task, stages, policies; apply with setup.
+- [x] **Step 3: Passing check.** As Step 1, and `git log --oneline -n 3 origin/feature/saas-fleet` shows three `saas-fleet <tier>: saas-bootstrap 0.2.0` commits. Record the time per tier for the README.
+- [x] **Step 4:** Commit `saas-fleet: kargo release across tiers`.
+
+**Result (2026-12-10):** Passed. `0.2.0` reached internal, multi-tenant and single-tenant 2m46s after the Warehouse refresh; byoc-egress held at `0.1.0` (manual). Kargo commits `4ccf6876`, `5ec8d179`, `9a08e4be`, about 50-60 s per tier (promote, commit, Argo CD sync, `tier-healthy` about 15 s). Deviations from the Interfaces above: chart repo is `oci://sf-registry:5000/saas-fleet` (local registry, Task 4); the values bundle is copied to `tiers/<tier>/release-values.yaml` rather than merged into `values.yaml`, so the tier block never needs preserving.
+Gotcha: on a self-hosted shard, Kargo copies the verification Job's `secretKeyRef` secrets from the **Kargo project namespace** into the shard under a random-suffixed name. A secret created directly in the shard's `akuity` namespace is invisible to the Job. `00-setup.sh` now creates the token with `kargo create generic-credentials --project saas-fleet`.
 
 ### Task 7: Bad release stops at internal and rolls back
 
