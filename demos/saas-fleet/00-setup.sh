@@ -47,16 +47,19 @@ for f in "${DIR}"/manifests/kargo-*.yaml; do
   retry 3 kargo apply -f "${f}" >/dev/null
 done
 
-echo "== Verification token (secret saas-fleet-argocd-verify on ${SHARD_CLUSTER})"
-k=(kubectl --context "$(kctx "${SHARD_CLUSTER}")" -n akuity)
-if "${k[@]}" get secret saas-fleet-argocd-verify >/dev/null 2>&1; then
+echo "== Verification token (Kargo generic credentials saas-fleet-argocd-verify)"
+# Kargo copies a verification Job's secrets from the project namespace into the
+# shard (with a random name suffix), so the token lives in the Kargo project.
+if kargo get generic-credentials --project "${PROJECT}" saas-fleet-argocd-verify >/dev/null 2>&1; then
   echo "  exists, kept"
 else
   # argocd prints the token on stderr: keep only the JWT, never echo it.
   tok="$(argo proj role create-token "${PROJECT}" verify --token-only 2>&1 \
     | grep -Eo '^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$' | head -1 || true)"
   [[ -n "${tok}" ]] || { echo "  could not issue a verify token (see README: RBAC)" >&2; exit 1; }
-  "${k[@]}" create secret generic saas-fleet-argocd-verify --from-literal=token="${tok}" >/dev/null
+  kargo create generic-credentials --project "${PROJECT}" saas-fleet-argocd-verify \
+    --description "Argo CD token for the saas-fleet verify role (tier-healthy)" \
+    --set token="${tok}" >/dev/null
   unset tok; echo "  created"
 fi
 
