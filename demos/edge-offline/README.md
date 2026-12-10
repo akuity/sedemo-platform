@@ -164,6 +164,13 @@ Results:
 | Never connected, **minimal site-generated** config: `argocd-secret` with a random `server.secretkey`, `argocd-cm` with only `application.resourceTrackingMethod: annotation`, both labelled `app.kubernetes.io/part-of: argocd`; the three volume ConfigMaps as copied | **Works.** New commit applied in 5 s, drift reverted in 5 s. Without the `part-of` label Argo CD ignores the objects and the controller crash-loops the same way. |
 | Connected once, then cut off | Works, as in the results above. |
 
+Local UI at the never-connected site: `argocd admin dashboard --kube-context
+kind-edge-airgap -n akuity` (CLI v3.6.4 against the v3.5.9-ak site) serves the
+Argo CD UI on the laptop through the Kubernetes API, with no control plane. It
+listed the locally created app as Synced/Healthy with its resource tree and
+managed resources, ran a manual sync (Succeeded) and streamed pod logs, with
+no errors. Creating an app from that UI was not tried.
+
 The `akuity-agent` (tunnel) pods stay `0/1` forever at a never-connected site,
 and the `syncer` container logs connection errors every few seconds; neither
 stops reconciliation.
