@@ -1,0 +1,4 @@
+# Per-environment overrides for sf-byoc-globex (BYOC egress-only, tenant globex):
+# globex doesn't run the worker service in their account.
+saas-bootstrap:
+  worker: {replicas: 0}

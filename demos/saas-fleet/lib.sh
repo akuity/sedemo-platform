@@ -80,7 +80,7 @@ require_kargo_demo() {
 # ApplicationSet never syncs into a half-installed agent. Safe to re-run.
 register_cluster() {
   local name="$1" tier="$2" tenant="$3"
-  kind get clusters 2>/dev/null | grep -qx "${name}" \
+  grep -qx "${name}" <<<"$(kind get clusters 2>/dev/null)" \
     || kind create cluster --name "${name}" --wait 120s
   retry 3 akuity argocd cluster create "${name}" "${CD[@]}" --upsert >/dev/null
   akuity argocd cluster get-agent-manifests "${CD[@]}" "${name}" \

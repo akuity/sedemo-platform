@@ -1,0 +1,2 @@
+# BYOC egress-only: runs in the customer's account; defaults.
+saas-bootstrap: {}
