@@ -155,8 +155,7 @@ spec:
       as: pr-push
       if: ${{ vars.asPR == "true" }}
       retry:
-        maxAttempts: 3
-        delay: 2s
+        errorThreshold: 3
       config:
         path: ${{ vars.path_out }}
         generateTargetBranch: true
