@@ -134,6 +134,53 @@ What State Replication changes in the cluster:
   every SR site.
 - It can only be set when the cluster is first connected.
 
+## Air-gapped first boot: a site that never reaches the control plane (2026-12-10)
+
+Question: can a State Replication (SR) site work if it **never** connects, as a
+software vendor shipping into air-gapped customer sites would need? Argo CD
+v3.5.9-ak.113, agent 0.5.110, kind on OrbStack. Two sites, SR on, images
+pre-loaded into the node (every agent image is `IfNotPresent`), the in-site
+Gitea, and `outage.sh offline`:
+
+| Site | How it started |
+|---|---|
+| `edge-commissioned` | agent connected, an app synced from in-site Gitea, then cut off for good |
+| `edge-airgap` | cut off **before** the agent manifests were applied (checked with `netcheck.sh`); never connected |
+
+```bash
+./airgap-setup.sh commission     # edge-commissioned
+./airgap-setup.sh never          # edge-airgap
+./airgap-observe.sh edge-airgap  # pods, CRDs, local copies, config, workload, errors
+./airgap-seed.sh                 # carry config from edge-commissioned into edge-airgap
+./airgap-teardown.sh
+```
+
+Results:
+
+| | Result |
+|---|---|
+| Never connected, nothing added | **Does not start.** The manifests include the Application and AppProject CRDs but not the settings SR normally copies on first connect. The application controller crash-loops (`configmap "argocd-cm" not found`); the repo-server and notifications controller can't mount `argocd-tls-certs-cm`, `argocd-gpg-keys-cm` or `argocd-ssh-known-hosts-cm`. No AppProjects or Applications exist. |
+| Never connected, config carried in (`airgap-seed.sh`: the six instance ConfigMaps, `argocd-secret`, one AppProject, one Application created in the site) | **Works.** Synced and Healthy from in-site Gitea about 3 min after seeding. Drift reverted in 5 s; a new commit applied 6 s after a local hard refresh; a controller restart recovered in 46 s and reverted drift again in 7 s. The outage was confirmed afterwards. |
+| Never connected, **minimal site-generated** config: `argocd-secret` with a random `server.secretkey`, `argocd-cm` with only `application.resourceTrackingMethod: annotation`, both labelled `app.kubernetes.io/part-of: argocd`; the three volume ConfigMaps as copied | **Works.** New commit applied in 5 s, drift reverted in 5 s. Without the `part-of` label Argo CD ignores the objects and the controller crash-loops the same way. |
+| Connected once, then cut off | Works, as in the results above. |
+
+The `akuity-agent` (tunnel) pods stay `0/1` forever at a never-connected site,
+and the `syncer` container logs connection errors every few seconds; neither
+stops reconciliation.
+
+What a connected SR site receives (seen on `edge-commissioned`), worth knowing
+before shipping SR to customer sites:
+
+- `argocd-secret`, which holds only the instance's `server.secretkey`.
+- Repository credentials defined elsewhere on the instance (here a GitHub token
+  and a chart registry entry from other demos).
+- Every AppProject on the instance (44) and the full `argocd-cm`.
+
+Open (not tested): whether this is supported; which ConfigMap contents are
+really required; agent upgrades at a never-connected site (the
+`cluster-*.data` secret that feeds the upgrader was left out); behaviour over
+days or months.
+
 ## What this suggests (to confirm with engineering)
 
 - Sites that lose their uplink: connect with **State Replication on**, and give them a
