@@ -1,5 +1,10 @@
+# The release unit, like Traversal's bootstrap chart: its version is the
+# release, and it pins every service chart. release.sh sets the version and
+# packages the services in (file:// dependencies are vendored).
 apiVersion: v2
 name: saas-bootstrap
-description: Stand-in for a product bootstrap chart that pins every child chart version. One version = one release.
-type: application
 version: 0.0.1
+dependencies:
+  - {name: svc, alias: api, version: 1.0.0, repository: file://../svc}
+  - {name: svc, alias: worker, version: 1.0.0, repository: file://../svc}
+  - {name: svc, alias: web, version: 1.0.0, repository: file://../svc}

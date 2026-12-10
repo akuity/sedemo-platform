@@ -1,0 +1,5 @@
+# One service of the product. The bootstrap chart uses it three times through
+# dependency aliases (api, worker, web): stand-ins for Traversal's ~60 charts.
+apiVersion: v2
+name: svc
+version: 1.0.0

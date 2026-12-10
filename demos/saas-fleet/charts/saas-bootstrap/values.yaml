@@ -1,3 +1,7 @@
 global:
   tenant: ""
   tier: ""
+# Per-service values; release.sh sets image.tag from the release version.
+api: {image: {tag: blue}}
+worker: {image: {tag: blue}}
+web: {image: {tag: blue}}
