@@ -7,7 +7,8 @@
 #
 # Secret saas-fleet-argocd-verify (key token: a token for the saas-fleet
 # AppProject role verify) is created by 00-setup.sh in sf-internal-1/akuity.
-# It is never committed.
+# It is never committed. argocd v3.6 prints the token on stderr and has no
+# --description flag, so capture 2>&1 and keep only the JWT line, never echo it.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -62,6 +63,6 @@ spec:
                           echo "PASS: tier ${TIER} synced and healthy"
                         else
                           argocd app list -p saas-fleet -l "${sel}"
-                          echo "FAIL: tier ${TIER} not synced and healthy within ${TIMEOUT}s"
+                          echo "FAIL: tier ${TIER} did not become synced and healthy (Degraded, or ${TIMEOUT}s timeout)"
                           exit 1
                         fi
