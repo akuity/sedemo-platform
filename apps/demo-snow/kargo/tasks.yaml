@@ -21,14 +21,15 @@ spec:
     config:
       credentials:
         sharedSecretName: kargo-step-snow
-        type: basic``
+        type: basic
       query:
         change_request: ${{ freightMetadata(ctx.targetFreight.name)['snow-chg']}}
         state: "1"
         change_task_type: "implementation"
       tableName: change_task
     uses: snow-query-records
-  - fail: no-change-task
+  - uses: fail
+    as: no-change-task
     if: '${{ len(task.outputs["get-snow-task-region"].record) <1  or len(task.outputs["get-snow-parent-change"].record) <1  }}'
     config:
       message: "No open change task found for freight ${{ ctx.targetFreight.name }}.  THis freight must succeed in prod gate stage first for approval."
