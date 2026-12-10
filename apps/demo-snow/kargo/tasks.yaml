@@ -5,6 +5,8 @@ metadata:
   name: validate-change-task
   namespace: demo-snow
 spec:
+  vars:
+  - name: region_snow_field
   steps:
   - as: get-snow-parent-change
     config:
@@ -23,9 +25,9 @@ spec:
         sharedSecretName: kargo-step-snow
         type: basic
       query:
-        change_request: ${{ freightMetadata(ctx.targetFreight.name)['snow-chg']}}
         state: "1"
         change_task_type: "implementation"
+        ticketId: ${{ freightMetadata(ctx.targetFreight.name)[vars.region_snow_field]}}
       tableName: change_task
     uses: snow-query-records
   - uses: fail
@@ -43,6 +45,8 @@ metadata:
   name: close-change-task
   namespace: demo-snow
 spec:
+  vars:
+  - name: region_snow_field
   steps:
   - as: snow-ct-close
     if: '${{ always() }}'
@@ -56,7 +60,7 @@ spec:
         close_notes: "Automatically closing change task after ${{ status('argocd-update') }} promotion to prod."
         work_notes: "Automatically closing change task after ${{ status('argocd-update') }} promotion to prod."
       tableName: change_task
-      ticketId: ${{ freightMetadata(ctx.targetFreight.name)['snow-emea-task']}}
+      ticketId: ${{ freightMetadata(ctx.targetFreight.name)[vars.region_snow_field]}}
     uses: snow-update
   ## IMPORTANT: since the close stage won't run if the promotion fails, 
   ## we need to move the change request to review and mark as unsuccessful
