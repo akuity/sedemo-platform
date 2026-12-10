@@ -1,0 +1,80 @@
+# The release train, in Traversal's waves: internal, multi-tenant,
+# single-tenant, then BYOC egress-only. Every Stage runs on the self-hosted
+# sf-hub shard and verifies with tier-healthy (all of the tier's apps Synced
+# and Healthy). Auto-promotion and auto-rollback live in the ProjectConfig.
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: internal
+  namespace: saas-fleet
+spec:
+  shard: sf-hub
+  requestedFreight:
+    - origin: {kind: Warehouse, name: bootstrap}
+      sources: {direct: true}
+  promotionTemplate:
+    spec:
+      steps:
+        - task: {name: promote-tier}
+          vars: [{name: tier, value: internal}]
+  verification:
+    analysisTemplates: [{name: tier-healthy}]
+    args: [{name: tier, value: internal}]
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: multi-tenant
+  namespace: saas-fleet
+spec:
+  shard: sf-hub
+  requestedFreight:
+    - origin: {kind: Warehouse, name: bootstrap}
+      sources: {stages: [internal]}
+  promotionTemplate:
+    spec:
+      steps:
+        - task: {name: promote-tier}
+          vars: [{name: tier, value: multi-tenant}]
+  verification:
+    analysisTemplates: [{name: tier-healthy}]
+    args: [{name: tier, value: multi-tenant}]
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: single-tenant
+  namespace: saas-fleet
+spec:
+  shard: sf-hub
+  requestedFreight:
+    - origin: {kind: Warehouse, name: bootstrap}
+      sources: {stages: [multi-tenant]}
+  promotionTemplate:
+    spec:
+      steps:
+        - task: {name: promote-tier}
+          vars: [{name: tier, value: single-tenant}]
+  verification:
+    analysisTemplates: [{name: tier-healthy}]
+    args: [{name: tier, value: single-tenant}]
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: byoc-egress
+  namespace: saas-fleet
+spec:
+  shard: sf-hub
+  requestedFreight:
+    - origin: {kind: Warehouse, name: bootstrap}
+      sources: {stages: [single-tenant]}
+  promotionTemplate:
+    spec:
+      steps:
+        - task: {name: promote-tier}
+          vars: [{name: tier, value: byoc-egress}]
+  verification:
+    analysisTemplates: [{name: tier-healthy}]
+    args: [{name: tier, value: byoc-egress}]

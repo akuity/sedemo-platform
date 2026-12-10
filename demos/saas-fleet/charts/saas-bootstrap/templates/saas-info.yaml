@@ -6,3 +6,4 @@ data:
   CHART_VERSION: {{ .Chart.Version | quote }}
   TENANT: {{ .Values.global.tenant | default "unset" | quote }}
   TIER: {{ .Values.global.tier | default "unset" | quote }}
+  FEATURE_FLAGS: {{ .Values.featureFlags | default dict | toJson | quote }}
