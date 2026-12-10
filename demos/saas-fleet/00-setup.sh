@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Build the saas-fleet demo: the chart registry, four laptop clusters
+# registered and labelled, the sf-hub Kargo shard, and the Argo CD and Kargo
+# resources on the shared instances. Safe to re-run: existing clusters,
+# agents, charts and the verify token are kept.
+set -euo pipefail
+DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib.sh
+source "${DIR}/lib.sh"
+require_kargo_demo
+
+echo "== Chart registry (${REGISTRY_NAME}) and the first release"
+docker inspect "${REGISTRY_NAME}" >/dev/null 2>&1 \
+  || docker run -d --restart=always --name "${REGISTRY_NAME}" --network kind \
+       -p "127.0.0.1:${REGISTRY_HOST_PORT}:5000" registry:2 >/dev/null
+for _ in $(seq 1 20); do curl -sf -o /dev/null "http://localhost:${REGISTRY_HOST_PORT}/v2/" && break; sleep 1; done
+tags="$(curl -s "http://localhost:${REGISTRY_HOST_PORT}/v2/saas-fleet/saas-bootstrap/tags/list" | jq -r '.tags[]?' || true)"
+grep -qx 0.1.0 <<<"${tags}" || "${DIR}/release.sh" 0.1.0
+
+echo "== Clusters (shard host first)"
+for name in sf-internal-1 sf-mt-shared-1 sf-st-acme sf-byoc-globex; do
+  read -r tier tenant <<<"${FLEET[${name}]}"
+  register_cluster "${name}" "${tier}" "${tenant}"
+done
+
+echo "== Self-hosted Kargo shard ${SHARD} on ${SHARD_CLUSTER}"
+retry 3 akuity kargo agent create "${SHARD}" "${KG[@]}" --upsert --self-hosted=true \
+  --akuity-argocd-name se-demo-iac --label saas-fleet=true >/dev/null
+akuity kargo agent get-manifests "${KG[@]}" "${SHARD}" \
+  | kubectl --context "$(kctx "${SHARD_CLUSTER}")" apply -f - >/dev/null
+wait_healthy "kargo agent ${SHARD}" akuity kargo agent get "${KG[@]}" "${SHARD}"
+
+echo "== Argo CD: project, chart repository, ApplicationSet"
+for f in appproject chart-repo applicationset; do
+  retry 3 akuity argocd apply --organization-name demo --name se-demo-iac -f "${DIR}/manifests/${f}.yaml" >/dev/null
+done
+
+echo "== Kargo: project first, then everything else"
+retry 3 kargo apply -f "${DIR}/manifests/kargo-project.yaml" >/dev/null
+for _ in $(seq 1 30); do
+  [[ "$(kargo get project "${PROJECT}" -o json 2>/dev/null | jq -r '.status.conditions[]? | select(.type=="Ready") | .status')" == True ]] && break
+  sleep 2
+done
+for f in "${DIR}"/manifests/kargo-*.yaml; do
+  [[ "${f}" == */kargo-project.yaml ]] && continue
+  retry 3 kargo apply -f "${f}" >/dev/null
+done
+
+echo "== Verification token (secret saas-fleet-argocd-verify on ${SHARD_CLUSTER})"
+k=(kubectl --context "$(kctx "${SHARD_CLUSTER}")" -n akuity)
+if "${k[@]}" get secret saas-fleet-argocd-verify >/dev/null 2>&1; then
+  echo "  exists, kept"
+else
+  # argocd prints the token on stderr: keep only the JWT, never echo it.
+  tok="$(argo proj role create-token "${PROJECT}" verify --token-only 2>&1 \
+    | grep -Eo '^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$' | head -1 || true)"
+  [[ -n "${tok}" ]] || { echo "  could not issue a verify token (see README: RBAC)" >&2; exit 1; }
+  "${k[@]}" create secret generic saas-fleet-argocd-verify --from-literal=token="${tok}" >/dev/null
+  unset tok; echo "  created"
+fi
+
+echo; echo "Setup done. Apps take about a minute to go Synced/Healthy: ./state.sh"

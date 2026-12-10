@@ -1,0 +1,10 @@
+# Tier wrapper: what every multi-tenant environment runs. Kargo promotes by
+# changing the saas-bootstrap version below (and values.yaml) in one commit.
+apiVersion: v2
+name: tier-multi-tenant
+type: application
+version: 1.0.0
+dependencies:
+  - name: saas-bootstrap
+    version: 0.1.0
+    repository: oci://sf-registry:5000/saas-fleet

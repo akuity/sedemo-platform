@@ -1,0 +1,5 @@
+# Per-environment overrides for sf-st-acme (single-tenant, tenant acme):
+# acme's api gets more memory. Applied after the tier values.
+saas-bootstrap:
+  api:
+    resources: {requests: {cpu: 10m, memory: 48Mi}}
