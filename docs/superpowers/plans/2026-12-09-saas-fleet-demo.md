@@ -149,10 +149,12 @@ demos/saas-fleet/
 - Produces: child values `image.tag` (rollouts-demo: `blue` 0.1.x, `green` 0.2.x, `yellow` 0.3.x), `replicas: 1`, `resources.requests: {cpu: 10m, memory: 32Mi}`, `readinessPath: /`, Deployment `progressDeadlineSeconds: 30`. `release.sh <v> --bad` sets api `readinessPath: /not-there` in that version only.
 - Produces: tenant and tier values visible in the app: env `TENANT`, `TIER`, rendered into a ConfigMap `saas-info`.
 
-- [ ] **Step 1: Failing check.** `helm template t demos/saas-fleet/charts/saas-bootstrap | rg -c 'kind: Deployment'` expected `3`; fails before the child charts exist.
-- [ ] **Step 2:** Write the three child charts and umbrella dependencies.
-- [ ] **Step 3: Passing checks.** Same command prints `3`; `helm template t ... --set api.readinessPath=/not-there | rg '/not-there'` matches; `./release.sh 0.1.0` and `./release.sh 0.2.0` push, `helm show chart oci://ghcr.io/akuity/saas-fleet/saas-bootstrap --version 0.2.0` shows `version: 0.2.0`.
-- [ ] **Step 4:** Commit `saas-fleet: bootstrap and child charts`.
+- [x] **Step 1: Failing check.** `helm template t demos/saas-fleet/charts/saas-bootstrap | rg -c 'kind: Deployment'` expected `3`; fails before the child charts exist.
+- [x] **Step 2:** Write the three child charts and umbrella dependencies.
+- [x] **Step 3: Passing checks.** Same command prints `3`; `helm template t ... --set api.readinessPath=/not-there | rg '/not-there'` matches; `./release.sh 0.1.0` and `./release.sh 0.2.0` push, `helm show chart oci://ghcr.io/akuity/saas-fleet/saas-bootstrap --version 0.2.0` shows `version: 0.2.0`.
+- [x] **Step 4:** Commit `saas-fleet: bootstrap and child charts`.
+
+**Result (2026-12-10):** one `svc` chart aliased as api, worker and web instead of three copies (same values keys). Charts are in the local `sf-registry` (`oci://localhost:5001/saas-fleet` from the laptop), not ghcr. 0.1.0 blue, 0.2.0 green, 0.3.0 yellow published (all good); internal runs 0.1.0, verified healthy in 21 s.
 
 ### Task 5: Tiers, environments and setup for four clusters
 
