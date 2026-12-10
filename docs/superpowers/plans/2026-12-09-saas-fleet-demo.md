@@ -197,16 +197,27 @@ Gotcha: on a self-hosted shard, Kargo copies the verification Job's `secretKeyRe
 ### Task 7: Bad release stops at internal and rolls back
 
 **Files:**
-- Modify: `demos/saas-fleet/release.sh` (if needed), `demos/saas-fleet/Makefile` (targets `release`, `release-bad`, `rollback`)
+- Modify: `demos/saas-fleet/release.sh` (colors for 0.4.x, 0.5.x), `demos/saas-fleet/Makefile` (targets `release`, `release-bad`, `rollback`, `resume`)
+- Create: `demos/saas-fleet/rollback.sh`, `demos/saas-fleet/resume.sh`
 
 **Interfaces:**
 - Consumes: Task 6.
-- Produces: `make release-bad VERSION=0.3.0`; `make rollback STAGE=internal` (manual fallback: `kargo promote --project saas-fleet --stage internal --freight-alias <last verified>`).
+- Produces: `make release-bad VERSION=0.3.0`; `make rollback STAGE=internal` (manual fallback: promotes the last verified Freight back); `make resume [STAGE=internal]` (clears the auto-promotion hold a rollback leaves).
 
-- [ ] **Step 1: Failing check.** `make release-bad VERSION=0.3.0`; within 5 minutes: internal Stage verification Failed, internal back at `0.2.0` via an automatic rollback promotion, multi-tenant never promoted `0.3.0` (`kargo get promotions --project saas-fleet --stage multi-tenant -o json` has no 0.3.0 Freight).
-- [ ] **Step 2:** Tune `progressDeadlineSeconds`, verification timeout and autoRollback until Step 1 passes three runs in a row.
+- [x] **Step 1: Failing check.** `make release-bad VERSION=0.3.0`; within 5 minutes: internal Stage verification Failed, internal back at `0.2.0` via an automatic rollback promotion, multi-tenant never promoted `0.3.0` (`kargo get promotions --project saas-fleet --stage multi-tenant -o json` has no 0.3.0 Freight).
+- [x] **Step 2:** Tune `progressDeadlineSeconds`, verification timeout and autoRollback until Step 1 passes three runs in a row.
 - [ ] **Step 3:** If it cannot pass reliably by end of Day 4, keep `make rollback` as the on-screen path and note it in the README (spec fallback).
-- [ ] **Step 4:** Commit `saas-fleet: bad release and rollback`.
+- [x] **Step 4:** Commit `saas-fleet: bad release and rollback`.
+
+**Result (2026-12-10):** Passed three runs in a row with no tuning (`progressDeadlineSeconds: 30`, verification timeout 180 s, `autoRollback: {}`).
+
+| Run | Bad Freight | Verification Failed | Back on 0.2.0, verified | multi-tenant touched |
+|---|---|---|---|---|
+| 1 | 0.3.0 (auto-promoted) | about 94 s | about 136 s | no |
+| 2 | 0.3.2 (`make resume`) | 77 s | 121 s | no |
+| 3 | 0.3.3 (`make resume`) | 121 s | 263 s | no |
+
+Finding: **an automatic rollback sets an auto-promotion hold** on the Stage (`status.effectiveAutoPromotionHolds`, pinned to the rolled-back-to Freight). Later Freight (0.3.1, 0.3.2) did not flow until the hold was cleared. `kargo promote --warehouse bootstrap --stage internal` (`make resume`) promotes what auto-promotion would pick, the newest Freight, and clears the hold on success. So the demo order is: bad release rolls back, publish the fix, `make resume`. A good 0.4.0 then reached all three auto tiers in 114 s. A manual `make rollback` also sets a hold, so auto-promotion does not undo it. Talking point: after a bad release, a human decides when the train moves again.
 
 ### Task 7b (stretch, Monday if on schedule): error-rate verification
 
