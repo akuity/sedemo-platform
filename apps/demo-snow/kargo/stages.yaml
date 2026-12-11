@@ -1,6 +1,55 @@
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:
+  name: demo-config
+  namespace: demo-snow
+  annotations:
+    kargo.akuity.io/color: gray
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: demo-snow
+    sources:
+      direct: true
+  promotionTemplate:
+    spec:
+      steps:
+      - uses: get-user-input
+        as: configure-freight-behavior
+        config:
+          display: These settings will influence the behavior of the freight for this promotion. See README for more details.
+          schema:
+            type: object
+            required:
+            - change_type
+            - cause_failure
+            properties:
+              change_type:
+                type: enum
+                enum:
+                - "Standard"
+                - "Normal"
+                title: "Change Type"
+                description: "Select the type of change to deploy. (Standard changes do not require approval, Normal changes do.)"
+              cause_failure:
+                type: boolean
+                title: "Cause Failure"
+                description: "Check this box to simulate a failure (will fail in prod-emea stage)."
+        
+      - uses: set-metadata
+        config:
+          updates:
+            - kind: Freight
+              name: ${{ ctx.targetFreight.name }}
+              values:
+                cause-failure: "${{ outputs['configure-freight-behavior'].cause_failure }}"
+                change-type: "${{ outputs['configure-freight-behavior'].change_type }}"
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
   name: dev
   namespace: demo-snow
   annotations:
@@ -264,7 +313,7 @@ spec:
           tableName: change_request
           template:
             #templateId: 8d3380da83273210b6207e95eeaad33e # example
-            type: normal
+            type: '${{ freightMetadata(ctx.targetFreight.name)["change-type"] == "Standard" ? "standard" : "normal" }}'
         uses: snow-create
       - as: create-snow-task-amer-east
         config:
@@ -312,6 +361,8 @@ spec:
                 snow-task-prod-amer-west: "${{ outputs['create-snow-task-amer-west'].sys_id }}"
                 snow-task-prod-emea: "${{ outputs['create-snow-task-emea'].sys_id }}"
       - as: snow-wait-for-condition
+        # we don't need this conditional, standard change will auto-flow to implement. So waiting is fine in either case.
+        #if: '${{ freightMetadata(ctx.targetFreight.name)["change-type"] != "Standard" }}'
         config:
           # wait for "Implment" state
           condition: state=-1
@@ -542,7 +593,7 @@ spec:
                 kargo.akuity.io/stage: prod-${{ vars.region }}
       - as: cause-demo-failure
         uses: fail
-        if: ${{ imageFrom(vars.imageRepo).Tag endsWith "red" }}
+        if: ${{ freightMetadata(ctx.targetFreight.name)['cause-failure'] == "true" }}
       - task:
           name: close-change-task
 
