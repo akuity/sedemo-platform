@@ -38,7 +38,6 @@ data:
               "warehouse": "features"
             },
             "team-eddie": {},
-            "team-emily": {},
             "team-namho": {}
           }
         }
@@ -78,10 +77,10 @@ spec:
         app: dashboard-app
       annotations:
         # The app reads its config once at startup; a config change rolls the pods.
-        checksum/config: 39b03902e88d19dfc2784c309714764192db83d895961f0f1b6327cd9b79bd36
+        checksum/config: 88c17973ee9fc2852ff938414d19426cb782221004947c0b5a82f61fd7a030b3
     spec:
       containers:
-        - image: "ghcr.io/akuity/sedemo-monorepo-kargo-dashboard:12"
+        - image: "ghcr.io/akuity/sedemo-monorepo-kargo-dashboard:13"
           name: dashboard-app
           ports:
             - containerPort: 8080
