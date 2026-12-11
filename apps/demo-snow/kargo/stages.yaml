@@ -607,7 +607,7 @@ spec:
                 kargo.akuity.io/stage: prod-${{ vars.region }}
       - as: cause-demo-failure
         uses: fail
-        if: ${{ freightMetadata(ctx.targetFreight.name)['cause-failure'] == "true" }}
+        if: ${{ freightMetadata(ctx.targetFreight.name)['cause-failure'] }}
       - task:
           name: close-change-task
 
