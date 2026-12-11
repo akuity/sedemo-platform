@@ -27,12 +27,10 @@ spec:
             - cause_failure
             properties:
               change_type:
-                type: array
-                items:
-                - type: string
-                  enum:
-                  - "Standard"
-                  - "Normal"
+                type: string
+                enum:
+                - "Standard"
+                - "Normal"
                 title: "Change Type"
                 description: "Select the type of change to deploy. (Standard changes do not require approval, Normal changes do.)"
               cause_failure:
