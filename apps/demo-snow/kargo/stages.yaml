@@ -20,6 +20,7 @@ spec:
         as: configure-freight-behavior
         config:
           display: These settings will influence the behavior of the freight for this promotion. See README for more details.
+          pollInterval: 5s
           schema:
             type: object
             required:
