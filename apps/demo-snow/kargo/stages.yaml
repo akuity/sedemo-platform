@@ -313,7 +313,7 @@ spec:
             implementation_plan: "See https://kargo.akpdemoapps.link/project/${{ ctx.project }}/promotion/${{ ctx.promotion }}"
           tableName: change_request
           template:
-            #templateId: 8d3380da83273210b6207e95eeaad33e # example
+            templateId: '${{ freightMetadata(ctx.targetFreight.name)["change-type"] == "563504cc47410200e90d87e8dee490e2" ? "standard" : "" }}'
             type: '${{ freightMetadata(ctx.targetFreight.name)["change-type"] == "Standard" ? "standard" : "normal" }}'
         uses: snow-create
       - as: create-snow-task-amer-east
