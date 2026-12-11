@@ -361,6 +361,18 @@ spec:
                 snow-task-prod-amer-east: "${{ outputs['create-snow-task-amer-east'].sys_id }}"
                 snow-task-prod-amer-west: "${{ outputs['create-snow-task-amer-west'].sys_id }}"
                 snow-task-prod-emea: "${{ outputs['create-snow-task-emea'].sys_id }}"
+              
+      - as: move-standard-change-to-scheduled
+        if: '${{ freightMetadata(ctx.targetFreight.name)["change-type"] == "Standard" }}'
+        config:
+          credentials:
+            sharedSecretName: kargo-step-snow
+            type: basic
+          parameters:
+            state: "-2"
+          tableName: change_request
+          ticketId: ${{ freightMetadata(ctx.targetFreight.name)['snow-id']}}
+        uses: snow-update
       - as: snow-wait-for-condition
         # we don't need this conditional, standard change will auto-flow to implement. So waiting is fine in either case.
         #if: '${{ freightMetadata(ctx.targetFreight.name)["change-type"] != "Standard" }}'
