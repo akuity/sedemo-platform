@@ -27,6 +27,7 @@ spec:
             properties:
               change_type:
                 type: string
+                default: "Normal"
                 enum:
                 - "Standard"
                 - "Normal"
