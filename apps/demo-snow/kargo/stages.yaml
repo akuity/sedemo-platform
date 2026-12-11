@@ -24,7 +24,6 @@ spec:
             type: object
             required:
             - change_type
-            - cause_failure
             properties:
               change_type:
                 type: string
@@ -44,8 +43,8 @@ spec:
             - kind: Freight
               name: ${{ ctx.targetFreight.name }}
               values:
-                cause-failure: "${{ outputs['configure-freight-behavior'].cause_failure }}"
-                change-type: "${{ outputs['configure-freight-behavior'].change_type }}"
+                cause-failure: "${{ outputs['configure-freight-behavior'].values.cause_failure }}"
+                change-type: "${{ outputs['configure-freight-behavior'].values.change_type }}"
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
