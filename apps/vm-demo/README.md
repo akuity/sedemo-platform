@@ -61,6 +61,22 @@ the Proxmox API and the VMs, so verification jobs run next to them.
 Re-promoting the same Freight (auto-rollback, retries) renders identical
 files. The commit is a no-op, uat/prod skip the PR, and converge still runs.
 
+## Making new Freight for a demo
+
+```
+apps/vm-demo/scripts/new-freight.sh app                 # app update: bump the config chart version
+apps/vm-demo/scripts/new-freight.sh app --latency 10    # bad build: fails verification
+apps/vm-demo/scripts/new-freight.sh app --latency 0     # restore after the rollback beat
+apps/vm-demo/scripts/new-freight.sh base                # base image update: Packer bake, ~4 min
+```
+
+`app` commits to `vm-app/config-chart` in the monorepo; only this project
+watches that path. It does not publish a new rollouts-app image tag, because
+other demos subscribe to that image. `base` dispatches `bake-base-image` in
+the infra repo, which commits a new `images/base.json`. Both refresh the
+Warehouse with the kargo CLI when it is logged in. `--dry-run` shows the
+change without making it.
+
 ## Layout
 
 ```
@@ -72,6 +88,7 @@ apps/vm-demo/
                             bootstrap/kargo-apps.yaml)
   kargo/verify.sh           tested source of the verification script
   kargo/tests/              tests for verify.sh
+  scripts/new-freight.sh    create app or base-image Freight on demand
 ```
 
 There is no `argocd/` directory: nothing here runs on Kubernetes.
