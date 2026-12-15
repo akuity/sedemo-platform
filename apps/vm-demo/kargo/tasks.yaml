@@ -187,6 +187,28 @@ spec:
         value: ${{ commitFrom(vars.appRepo, warehouse("app")).ID }}
       - key: infra_commit
         value: ${{ commitFrom(vars.infraRepo, warehouse("base-image")).ID }}
+  # The same pin as OpenTofu/Terraform variables, the file a Spacelift-style
+  # stack would read (here a stand-in for a team's own tfvars templating
+  # tool). converge.yml still reads deploy.yaml, so this only adds a file to
+  # the rendered branch and the uat/prod PR diff.
+  - uses: copy
+    config:
+      inPath: ./platform/apps/vm-demo/env/${{ vars.stage }}/deploy.auto.tfvars
+      outPath: ./out/deploy.auto.tfvars
+  - uses: hcl-update
+    config:
+      path: ./out/deploy.auto.tfvars
+      updates:
+      - key: app_version
+        value: ${{ imageFrom(vars.artifactRepo, warehouse("app")).Tag }}
+      - key: artifact
+        value: ${{ vars.artifactRepo }}:${{ imageFrom(vars.artifactRepo, warehouse("app")).Tag }}
+      - key: base_template
+        value: ${{ task.outputs.base.template }}
+      - key: freight
+        value: ${{ ctx.targetFreight.name }}
+      - key: chart_commit
+        value: ${{ commitFrom(vars.appRepo, warehouse("app")).ID }}
   # Skipped (no new commit) when nothing changed; its output is then the
   # existing HEAD.
   - uses: git-commit

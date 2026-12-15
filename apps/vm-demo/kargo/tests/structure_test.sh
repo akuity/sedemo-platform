@@ -20,11 +20,41 @@ if [ -z "$missing" ]; then ok "every outputs.render.* used by Stages is composed
 
 # The rendered branch carries the image's package manifest, so the SysOps PR
 # shows OS package changes for base-image promotions.
-if yq 'select(.metadata.name == "vm-render") | .spec.steps[] | select(.uses == "copy") | .config.outPath' "$dir"/tasks.yaml | grep -qx './out/packages.txt'; then
+# Capture first: with pipefail, `yq | grep -q` fails when grep exits on an
+# early match and yq gets SIGPIPE writing the remaining copy steps.
+copy_outs="$(yq 'select(.metadata.name == "vm-render") | .spec.steps[] | select(.uses == "copy") | .config.outPath' "$dir"/tasks.yaml)"
+if printf '%s\n' "$copy_outs" | grep -qx './out/packages.txt'; then
   ok "vm-render copies the base image package manifest to the rendered branch"
 else
   not_ok "vm-render copies the base image package manifest to the rendered branch"
 fi
+
+# The rendered branch also carries the deploy pin as OpenTofu/Terraform tfvars
+# (what a Spacelift-style stack would read): vm-render copies each stage's
+# template and fills it with hcl-update, before the commit.
+render_steps="$(yq 'select(.metadata.name == "vm-render") | .spec.steps[] | .uses + " " + (.config.outPath // .config.path // "")' "$dir"/tasks.yaml)"
+hcl_line="$(printf '%s\n' "$render_steps" | grep -n -x 'hcl-update ./out/deploy.auto.tfvars' | cut -d: -f1)"
+commit_line="$(printf '%s\n' "$render_steps" | grep -n '^git-commit' | cut -d: -f1)"
+if printf '%s\n' "$render_steps" | grep -qx 'copy ./out/deploy.auto.tfvars' \
+  && [ -n "$hcl_line" ] && [ -n "$commit_line" ] && [ "$hcl_line" -lt "$commit_line" ]; then
+  ok "vm-render copies and fills deploy.auto.tfvars before committing"
+else
+  not_ok "vm-render copies and fills deploy.auto.tfvars before committing"
+fi
+
+# Every key hcl-update sets must already exist in each stage's tfvars
+# template, so the rendered file always has the same shape.
+tf_keys="$(yq 'select(.metadata.name == "vm-render") | .spec.steps[] | select(.uses == "hcl-update") | .config.updates[].key' "$dir"/tasks.yaml | sort -u)"
+missing_tf=""
+for stage_dir in "$dir"/../env/*/; do
+  stage="$(basename "$stage_dir")"
+  f="$stage_dir/deploy.auto.tfvars"
+  if [ ! -f "$f" ]; then missing_tf="$missing_tf $stage:(no file)"; continue; fi
+  for k in $tf_keys; do
+    grep -qE "^$k[[:space:]]*=" "$f" || missing_tf="$missing_tf $stage:$k"
+  done
+done
+if [ -n "$tf_keys" ] && [ -z "$missing_tf" ]; then ok "every stage tfvars template has every key hcl-update sets"; else not_ok "every stage tfvars template has every key hcl-update sets" "missing:${missing_tf:- (no hcl-update keys)}"; fi
 
 # Every outputs.converge.<key> a Stage uses must be composed by vm-converge.
 composed_c="$(yq 'select(.metadata.name == "vm-converge") | .spec.steps[] | select(.uses == "compose-output") | .config | keys | .[]' "$dir"/tasks.yaml | sort -u)"

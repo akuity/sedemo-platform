@@ -45,7 +45,11 @@ the Proxmox API and the VMs, so verification jobs run next to them.
      suffix), `semver` (the tag) and `stage`. A missing required value
      fails here, before any VM is touched;
    - fills `deploy.yaml` (app version, artifact, base template, Freight);
-   - commits both files to branch `rendered/vm-demo/<stage>`.
+   - fills `deploy.auto.tfvars`, the same pin as OpenTofu/Terraform
+     variables (what a Spacelift-style stack would read), with
+     `hcl-update`. converge does not read it; it shows up on the rendered
+     branch and in the uat/prod PR diff;
+   - commits the rendered files to branch `rendered/vm-demo/<stage>`.
 2. The Stage pushes directly (dev, qa, sit) or opens a PR and waits for it
    to merge (uat, prod).
 3. `vm-converge` dispatches `converge.yml` in the infra repo with the stage
