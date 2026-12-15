@@ -8,7 +8,7 @@ app_version: 50-blue
 artifact: ghcr.io/akuity/sedemo-monorepo-rollouts-app:50-blue
 base_template: ubuntu-2404-base-202612151623
 base_vmid: 9107
-freight: a555789609a6e20c3c784d007d07cf54694e635f
+freight: 99b1ac9ade4fee12c935a6ad9ca5c9132338b666
 app_revision: 1f51cd6acd8073422458727a0cf34fcddf5dfab3
-chart_commit: 3aa04b678dd319fd002549b13146131790ed8081
+chart_commit: 932123caad7ae50dada6b5b126713edd4963ba57
 infra_commit: 6c1cf28cb83d077c8b0f584648dfeaf27f28cbb4

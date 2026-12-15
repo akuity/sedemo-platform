@@ -7,5 +7,5 @@ vm_count      = 1
 app_version   = "50-blue"
 artifact      = "ghcr.io/akuity/sedemo-monorepo-rollouts-app:50-blue"
 base_template = "ubuntu-2404-base-202612151623"
-freight       = "a555789609a6e20c3c784d007d07cf54694e635f"
-chart_commit  = "3aa04b678dd319fd002549b13146131790ed8081"
+freight       = "99b1ac9ade4fee12c935a6ad9ca5c9132338b666"
+chart_commit  = "932123caad7ae50dada6b5b126713edd4963ba57"
