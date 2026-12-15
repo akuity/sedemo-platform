@@ -12,7 +12,7 @@ spec:
     name: slack-token
   # Configuration specific to Slack
   slack:
-    # kargo-notifications in Demo org
+    # kargo-notifications in Demo org, test
     channelID: C0A8YDED6BU
 ---
 kind: EventRouter
