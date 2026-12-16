@@ -223,10 +223,33 @@ before shipping SR to customer sites:
   and a chart registry entry from other demos).
 - Every AppProject on the instance (44) and the full `argocd-cm`.
 
+### First connection wipes the site's local Applications (2026-12-16)
+
+The laptop rebooted on 2026-12-15, which cleared `outage.sh`'s rules inside the
+node containers, so both sites came back online. Nothing recorded the soak
+before that, so there is no multi-day offline result.
+
+What the reboot did show: once edge-airgap reached the control plane, it
+received the instance's AppProjects (all of them, not only its own), and both
+Applications created at the site (`airgap-local` and the bundle's root app)
+were gone. Re-creating `airgap-local` on the now-connected site: **deleted by
+the agent within 6 s.** The workload it managed was left running (the
+original 6-day-old Deployment), but unmanaged.
+
+So a never-connected site's own Applications last only until its first
+connection: the agent makes the site match the control plane, and an
+Application defined only at the site is removed. A site meant to stay
+air-gapped that briefly gets a path out (a firewall change, a maintenance
+laptop) loses its local definitions. Either define the site's Applications in
+the control plane as well, so the first sync keeps them, or make sure the site
+cannot reach the control plane at all. Agent pods restarted 155-387 times over
+the six days (crash loop while unreachable); expected, not harmful.
+
 Open (not tested): whether this is supported; which ConfigMap contents are
 really required; agent upgrades at a never-connected site (the
 `cluster-*.data` secret that feeds the upgrader was left out); behaviour over
-days or months.
+days or months (the soak was cut short by the reboot); whether an Application
+defined in the control plane *and* created locally survives first connection.
 
 ## What this suggests (to confirm with engineering)
 
