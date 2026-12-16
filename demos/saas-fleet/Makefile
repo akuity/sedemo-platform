@@ -1,6 +1,6 @@
 # saas-fleet demo. Variables go after the target:
 #   make new-env NAME=sf-st-initech TIER=single-tenant TENANT=initech
-.PHONY: setup teardown state new-env release release-bad release-errors rollback resume mirror check-syntax
+.PHONY: setup teardown state new-env del-env release release-bad release-errors rollback resume mirror check-syntax
 
 setup:
 	./00-setup.sh
@@ -13,6 +13,9 @@ state:
 
 new-env:
 	./new-env.sh "$(NAME)" "$(TIER)" "$(TENANT)"
+
+del-env:
+	./new-env.sh --delete "$(NAME)"
 
 release:
 	./release.sh "$(VERSION)"
