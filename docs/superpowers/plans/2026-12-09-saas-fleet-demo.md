@@ -246,16 +246,31 @@ Finding: **an automatic rollback sets an auto-promotion hold** on the Stage (`st
 
 **Files:**
 - Create: `demos/saas-fleet/new-env.sh`, `demos/saas-fleet/envs/sf-st-initech.yaml`
-- Modify: `demos/saas-fleet/Makefile` (target `new-env`)
+- Modify: `demos/saas-fleet/Makefile` (targets `new-env`, `del-env`)
 
 **Interfaces:**
 - Consumes: registration sequence (Task 1).
 - Produces: `make new-env NAME=<cluster> TIER=<tier> TENANT=<tenant>`: kind create, register, agent, wait healthy, label, then `argocd app wait saas-fleet-<cluster> --sync --health --timeout 300`; prints elapsed seconds per phase.
 
-- [ ] **Step 1: Failing check.** `make new-env NAME=sf-st-initech TIER=single-tenant TENANT=initech` then `assert_eq` app version == `tier_version single-tenant` and `TENANT=initech` in `saas-info`. Fails before the script exists.
-- [ ] **Step 2:** Write `new-env.sh`.
-- [ ] **Step 3: Passing check.** Same; total elapsed under 8 minutes; record phase timings. Then delete `sf-st-initech` (cluster and registration) so the demo starts clean.
-- [ ] **Step 4:** Commit `saas-fleet: live new environment`.
+- [x] **Step 1: Failing check.** `make new-env NAME=sf-st-initech TIER=single-tenant TENANT=initech` then `assert_eq` app version == `tier_version single-tenant` and `TENANT=initech` in `saas-info`. Fails before the script exists.
+- [x] **Step 2:** Write `new-env.sh`.
+- [x] **Step 3: Passing check.** Same; total elapsed under 8 minutes; record phase timings. Then delete `sf-st-initech` (cluster and registration) so the demo starts clean.
+- [x] **Step 4:** Commit `saas-fleet: live new environment`.
+
+**Result (2026-12-16):** Passed. `make new-env NAME=sf-st-initech TIER=single-tenant TENANT=initech`: 185 s and 201 s on two runs (under 8 min).
+
+| Phase | Run 1 |
+|---|---|
+| kind cluster up | 29 s |
+| registered, agent manifests applied | 6 s |
+| agent healthy | 137 s |
+| labelled (the only change that puts it in the fleet) | 1 s |
+| ApplicationSet created the app | 8 s |
+| Synced and Healthy | 4 s |
+
+Assertions: version equals `tier_version single-tenant` (0.6.0), `TENANT=initech`, `TIER=single-tenant`, `FEATURE_FLAGS` includes `sso: true` from `envs/sf-st-initech.yaml` (the env file must be in Git first). For the live demo, pre-create the cluster (or start `make new-env` before the slide): the agent start is most of the wait, and the part worth showing is label, app, synced (about 13 s).
+
+`make del-env NAME=sf-st-initech`: 18 s. Gotcha: `akuity argocd cluster create --upsert` keeps labels it is not given; clear them with `--label ''`. Without that the app survived until the cluster was deregistered (first run took 364 s). The registration disappears from `cluster list` shortly after `delete` returns.
 
 ### Task 9: BYOC egress-only approval
 

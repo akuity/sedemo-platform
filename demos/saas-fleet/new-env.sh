@@ -18,7 +18,8 @@ if [[ "${1:-}" == --delete ]]; then
   # the cluster is still registered (its cleanup needs the destination), then
   # deregister, then delete the cluster.
   if akuity argocd cluster get "${CD[@]}" "${name}" >/dev/null 2>&1; then
-    retry 3 akuity argocd cluster create "${name}" "${CD[@]}" --upsert >/dev/null
+    # --upsert keeps labels it is not given; --label '' clears them.
+    retry 3 akuity argocd cluster create "${name}" "${CD[@]}" --upsert --label '' >/dev/null
     for _ in $(seq 1 60); do argo app get "saas-fleet-${name}" >/dev/null 2>&1 || break; sleep 5; done
     if argo app get "saas-fleet-${name}" >/dev/null 2>&1; then
       echo "  saas-fleet-${name} still exists after 5 min; deregistering anyway" >&2
