@@ -65,6 +65,11 @@ kind: Stage
 metadata:
   name: byoc-egress
   namespace: saas-fleet
+  annotations:
+    kargo.akuity.io/description: >-
+      Customer-owned clusters (BYOC), egress-only: the Akuity agent dials out,
+      nothing dials in. Manual promotion: the customer's change window decides
+      when. Verification is health only; the vendor cannot reach the api.
 spec:
   shard: sf-hub
   requestedFreight:
@@ -77,4 +82,6 @@ spec:
           vars: [{name: tier, value: byoc-egress}]
   verification:
     analysisTemplates: [{name: tier-healthy}]
-    args: [{name: tier, value: byoc-egress}]
+    args:
+      - {name: tier, value: byoc-egress}
+      - {name: errorRate, value: "false"}

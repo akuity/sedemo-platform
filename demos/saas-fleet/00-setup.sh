@@ -22,6 +22,9 @@ echo "== Clusters (shard host first)"
 for name in sf-internal-1 sf-mt-shared-1 sf-st-acme sf-byoc-globex; do
   read -r tier tenant <<<"${FLEET[${name}]}"
   register_cluster "${name}" "${tier}" "${tenant}"
+  # BYOC: the customer's cluster takes no inbound connections; the agent
+  # already dials out, so it keeps working.
+  if [[ "${tier}" == byoc-egress ]]; then "${DIR}/byoc-firewall.sh" "${name}" on | sed 's/^/  /'; fi
 done
 
 echo "== Self-hosted Kargo shard ${SHARD} on ${SHARD_CLUSTER}"

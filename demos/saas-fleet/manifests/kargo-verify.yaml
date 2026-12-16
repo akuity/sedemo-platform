@@ -13,6 +13,8 @@
 #               Catches a release that is Ready but broken (release.sh
 #               --errors). In production this is a Prometheus or Datadog
 #               query; a Job keeps the demo free of an ingress and Prometheus.
+#               Skipped (arg errorRate "false") for byoc-egress: an egress-only
+#               customer cluster accepts no inbound connections from the vendor.
 #
 # Both fail, never pass vacuously, when the tier has no apps.
 #
@@ -31,6 +33,10 @@ spec:
     - name: tier
     - name: timeout
       value: "180"
+    # "false" for tiers the vendor cannot reach inbound (byoc-egress): the
+    # vendor sees health over the agent's outbound link, not the api itself.
+    - name: errorRate
+      value: "true"
   metrics:
     - name: tier-healthy
       count: 1
@@ -127,10 +133,16 @@ spec:
                       - {name: TIER, value: "{{args.tier}}"}
                       - {name: REQUESTS, value: "100"}
                       - {name: MAX_PCT, value: "5"}
+                      - {name: ERROR_RATE, value: "{{args.errorRate}}"}
                     command: [/bin/sh, -c]
                     args:
                       - |
                         set -u
+                        if [ "${ERROR_RATE}" = "false" ]; then
+                          echo "SKIP: tier ${TIER} is egress-only; its api is not reachable from the vendor."
+                          echo "      Health came over the agent's outbound connection (init container)."
+                          exit 0
+                        fi
                         rc=0
                         for c in $(cat /work/clusters); do
                           url="http://${c}-control-plane:30080/color"

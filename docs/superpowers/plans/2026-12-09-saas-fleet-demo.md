@@ -260,13 +260,22 @@ Finding: **an automatic rollback sets an auto-promotion hold** on the Stage (`st
 ### Task 9: BYOC egress-only approval
 
 **Files:**
-- Modify: `demos/saas-fleet/manifests/kargo-stages.yaml` (byoc-egress description), `demos/saas-fleet/envs/sf-byoc-globex.yaml`
+- Modify: `demos/saas-fleet/manifests/kargo-stages.yaml` (byoc-egress description, `errorRate: "false"`), `demos/saas-fleet/manifests/kargo-verify.yaml` (arg `errorRate`), `demos/saas-fleet/envs/sf-byoc-globex.yaml`, `demos/saas-fleet/00-setup.sh` (firewall on for byoc-egress)
+- Create: `demos/saas-fleet/byoc-firewall.sh <cluster> on|off|status`
 
 **Interfaces:**
 - Produces: byoc-egress promoted by a person in the UI or `kargo promote --project saas-fleet --stage byoc-egress --freight-alias <alias>`.
 
-- [ ] **Step 1: Check.** Promote byoc-egress to `0.2.0`; `./state.sh --brief` shows `sf-byoc-globex Synced Healthy 0.2.0`; Akuity cluster view shows the agent healthy with no inbound connection configured. Record what status comes back (sync, health, resource tree, events) for the talk track.
-- [ ] **Step 2:** Commit `saas-fleet: byoc egress approval`.
+- [x] **Step 1: Check.** Promote byoc-egress to `0.2.0`; `./state.sh --brief` shows `sf-byoc-globex Synced Healthy 0.2.0`; Akuity cluster view shows the agent healthy with no inbound connection configured. Record what status comes back (sync, health, resource tree, events) for the talk track.
+- [x] **Step 2:** Commit `saas-fleet: byoc egress approval`.
+
+**Result (2026-12-16):** Passed, with the agent-version check still open (the `akuity` CLI session had expired; rerun `./state.sh` after `akuity login` to fill the AGENT column).
+
+- Egress-only is now real, not assumed: `byoc-firewall.sh sf-byoc-globex on` drops every new inbound connection to the node (mangle PREROUTING, after conntrack), except the API server port as the customer's own access. From the shard, `sf-byoc-globex-control-plane:30080` went from 200 to no answer.
+- Behind the firewall Argo CD manages the cluster normally: hard refresh in 3 s, full resource tree, sync operation `Succeeded` in 1 s.
+- `kargo promote --project saas-fleet --stage byoc-egress --freight-alias torrid-gopher` (0.6.0): Synced, Healthy and verified 38 s after the command. `tier-healthy` PASS; `error-rate` prints `SKIP: tier byoc-egress is egress-only; its api is not reachable from the vendor.` The env override held (worker 0 replicas).
+- Consequence for the talk track: for BYOC the vendor's release gate is health reported over the agent's outbound link. Request-level checks need the customer's telemetry, pushed out, or a check run inside the customer's cluster.
+- The firewall lives in the node container; a laptop reboot clears it (as it did the edge sites' outage rules on 2026-12-15). `00-setup.sh` turns it on; rerun `./byoc-firewall.sh sf-byoc-globex on` after a restart.
 
 ### Task 10: Air-gapped customer (sf-airgap-hooli): never-connected Akuity agent and release bundles
 
