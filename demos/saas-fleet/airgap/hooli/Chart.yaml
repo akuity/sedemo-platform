@@ -1,0 +1,12 @@
+# Air-gapped customer Hooli: what ships to their site. Like a tier wrapper,
+# but its own version is the release: Kargo's byoc-airgap promotion sets both
+# versions below in one commit, and bundle.sh packages this chart (with
+# saas-bootstrap vendored in) as saas-airgap-hooli:<version>.
+apiVersion: v2
+name: saas-airgap-hooli
+type: application
+version: 0.0.0
+dependencies:
+  - name: saas-bootstrap
+    version: 0.0.0
+    repository: oci://sf-registry:5000/saas-fleet

@@ -96,3 +96,66 @@ register_cluster() {
     --label "saas-fleet/region=local" >/dev/null
   echo "  ${name}: labelled tier=${tier} tenant=${tenant}"
 }
+
+# --- Air-gapped customer (sf-airgap-hooli) -----------------------------------
+# A site that never reaches the control plane: the Akuity agent runs with State
+# Replication, and every release arrives as a carried-in bundle loaded into the
+# site's own registry (sf-airgap-registry, standing in for the customer's JFrog).
+knode() { echo "$1-control-plane"; }   # node container of a kind cluster
+AIRGAP_SITE="sf-airgap-hooli"
+AIRGAP_REGISTRY="sf-airgap-registry"
+AIRGAP_REGISTRY_HOST_PORT=5050
+: "${ARGOCD_INSTANCE_ID:=e96rrp7fide5qg83}"
+AGENT_HOST="${ARGOCD_INSTANCE_ID}-agentsvr.cdsvcs.akuity.cloud"   # what the agent dials
+
+# site_outage <cluster> airgap|restore|status: cut a cluster off from
+# everything outside the kind network, keeping its own DNS (an air-gapped site
+# resolves its registry by name). Copied from edge-offline/outage.sh (airgap
+# mode). Rules live in the node container's raw table, hooked first into
+# PREROUTING (pods) and OUTPUT (kubelet, containerd), because CNI controllers
+# rewrite the filter table. A node container restart (laptop reboot) clears
+# them: re-run `./airgap-net.sh airgap` before anything else, or the agent
+# connects and removes the site's own Applications.
+site_outage() {
+  local node; node="$(knode "$1")"
+  local -a ipt=(docker exec "${node}" iptables -t raw) ip6t=(docker exec "${node}" ip6tables -t raw)
+  local c cidr ns proto
+  reset_chain() { "$@" -N SITE-OUTAGE 2>/dev/null || "$@" -F SITE-OUTAGE
+    for c in PREROUTING OUTPUT; do "$@" -C "${c}" -j SITE-OUTAGE 2>/dev/null || "$@" -I "${c}" 1 -j SITE-OUTAGE; done; }
+  remove_chain() { for c in PREROUTING OUTPUT; do "$@" -D "${c}" -j SITE-OUTAGE 2>/dev/null || true; done
+    "$@" -F SITE-OUTAGE 2>/dev/null || true; "$@" -X SITE-OUTAGE 2>/dev/null || true; }
+  kind_subnet() { docker network inspect kind -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | tr ' ' '\n' \
+    | if [[ "$1" == 6 ]]; then grep ':'; else grep -v ':'; fi | grep -v '^$' | head -1; }
+  case "$2" in
+    airgap)
+      reset_chain "${ipt[@]}"
+      for cidr in 127.0.0.0/8 10.244.0.0/16 10.96.0.0/12 "$(kind_subnet 4)"; do
+        "${ipt[@]}" -A SITE-OUTAGE -d "${cidr}" -j RETURN
+      done
+      "${ipt[@]}" -A SITE-OUTAGE -p tcp --sport 6443 -j RETURN   # kubectl from the laptop
+      # DNS to the node resolver only (OrbStack translates it to Docker's DNS
+      # after the raw table). Outside names may resolve; connections still drop.
+      for ns in $(docker exec "${node}" awk '/^nameserver/ {print $2}' /etc/resolv.conf | grep -v ':'); do
+        for proto in udp tcp; do "${ipt[@]}" -A SITE-OUTAGE -d "${ns}" -p "${proto}" --dport 53 -j RETURN; done
+      done
+      "${ipt[@]}" -A SITE-OUTAGE -j DROP
+      reset_chain "${ip6t[@]}"
+      for cidr in ::1/128 fe80::/10 "$(kind_subnet 6)"; do
+        [[ -n "${cidr}" ]] && "${ip6t[@]}" -A SITE-OUTAGE -d "${cidr}" -j RETURN
+      done
+      "${ip6t[@]}" -A SITE-OUTAGE -p tcp --sport 6443 -j RETURN
+      "${ip6t[@]}" -A SITE-OUTAGE -j DROP ;;
+    restore) remove_chain "${ipt[@]}"; remove_chain "${ip6t[@]}" ;;
+    status) ;;
+    *) echo "site_outage: unknown mode $2" >&2; return 2 ;;
+  esac
+  if "${ipt[@]}" -S SITE-OUTAGE >/dev/null 2>&1; then
+    echo "$1: AIR-GAPPED (only the kind network and DNS)"
+    for c in PREROUTING OUTPUT; do
+      [[ "$("${ipt[@]}" -S "${c}" | sed -n 2p)" == "-A ${c} -j SITE-OUTAGE" ]] \
+        || echo "  WARNING: SITE-OUTAGE is not first in raw/${c}; the outage may leak" >&2
+    done
+  else
+    echo "$1: ONLINE (no outage rules)"
+  fi
+}

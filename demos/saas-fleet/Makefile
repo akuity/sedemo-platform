@@ -1,6 +1,6 @@
 # saas-fleet demo. Variables go after the target:
 #   make new-env NAME=sf-st-initech TIER=single-tenant TENANT=initech
-.PHONY: setup teardown state new-env del-env release release-bad release-errors rollback resume mirror check-syntax
+.PHONY: setup teardown state new-env del-env release release-bad release-errors rollback resume airgap airgap-setup bundle import check-syntax
 
 setup:
 	./00-setup.sh
@@ -32,8 +32,17 @@ rollback:
 resume:
 	./resume.sh $(STAGE)
 
-mirror:
-	./mirror.sh "$(VERSION)"
+airgap:
+	./airgap-net.sh airgap
+
+airgap-setup:
+	./airgap-setup.sh
+
+bundle:
+	./bundle.sh "$(VERSION)"
+
+import:
+	./import.sh "out/bundle-$(VERSION).tar"
 
 check-syntax:
-	bash -n lib.sh test/checks.sh $(wildcard *.sh)
+	bash -n lib.sh test/checks.sh test/airgap-checks.sh $(wildcard *.sh)

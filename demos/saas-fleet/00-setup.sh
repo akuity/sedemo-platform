@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build the saas-fleet demo: the chart registry, four laptop clusters
-# registered and labelled, the sf-hub Kargo shard, and the Argo CD and Kargo
-# resources on the shared instances. Safe to re-run: existing clusters,
-# agents, charts and the verify token are kept.
+# registered and labelled, the air-gapped site, the sf-hub Kargo shard, and
+# the Argo CD and Kargo resources on the shared instances. Safe to re-run:
+# existing clusters, agents, charts and the verify token are kept.
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
@@ -26,6 +26,9 @@ for name in sf-internal-1 sf-mt-shared-1 sf-st-acme sf-byoc-globex; do
   # already dials out, so it keeps working.
   if [[ "${tier}" == byoc-egress ]]; then "${DIR}/byoc-firewall.sh" "${name}" on | sed 's/^/  /'; fi
 done
+
+echo "== Air-gapped customer ${AIRGAP_SITE} (never connects)"
+"${DIR}/airgap-setup.sh" | sed 's/^/  /'
 
 echo "== Self-hosted Kargo shard ${SHARD} on ${SHARD_CLUSTER}"
 retry 3 akuity kargo agent create "${SHARD}" "${KG[@]}" --upsert --self-hosted=true \
