@@ -5,10 +5,10 @@ kind: ConfigMap
 metadata:
   name: team-ada-staging-akkoma-config
   labels:
-    helm.sh/chart: akkoma-0.9.2
+    helm.sh/chart: akkoma-0.10.0
     app.kubernetes.io/name: akkoma
     app.kubernetes.io/instance: team-ada-staging
-    app.kubernetes.io/version: "v3.20.1"
+    app.kubernetes.io/version: "v3.20.3"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: akkoma
 data:
