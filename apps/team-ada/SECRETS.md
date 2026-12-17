@@ -212,23 +212,33 @@ GitHub sends a `ping` on creation. Check it under the repo's
 Settings > Webhooks > Recent Deliveries: it should show 200. A 401 or 403
 there means the two secrets differ.
 
-## Argo CD: webhook from this repo
+## Argo CD: webhooks
 
-`akuity/sedemo-platform` has a push webhook to the `se-demo-iac` Argo CD
-instance, `https://argo.akpdemoapps.link/api/webhook`. The Akuity Platform
-forwards it to both the API server and the ApplicationSet controller.
+Two repos send webhooks to the `se-demo-iac` Argo CD instance,
+`https://argo.akpdemoapps.link/api/webhook`. The Akuity Platform forwards
+them to both the API server and the ApplicationSet controller. team-ada
+depends on them for speed, not correctness.
 
-team-ada depends on it for speed, not correctness. Kargo's `promote` task
-commits `env/<stage>/release.yaml`, then `argocd-update` syncs the
-Application. That Application comes from the `team-ada` ApplicationSet's
-git files generator, which only regenerates it on its own poll. Without the
-webhook, Kargo re-syncs the old spec, backs off (16s, 34s, 69s, 130s,
-260s...), and each dev, staging or prod promotion takes 6 to 9 minutes
-longer than the deploy.
+- **`akuity/sedemo-platform`, Pushes.** Kargo's `promote` task commits
+  `env/<stage>/release.yaml`, then `argocd-update` syncs the Application.
+  That Application comes from the `team-ada` ApplicationSet's git files
+  generator, which otherwise only regenerates it on its own poll. Without
+  the webhook, Kargo re-syncs the old spec, backs off (16s, 34s, 69s, 130s,
+  260s...), and each dev, staging or prod promotion takes 6 to 9 minutes
+  longer than the deploy.
+- **`adamancini/akkoma-helm`, Pull requests.** The preview ApplicationSets
+  (`argocd/preview-application-sets.yaml`) use PR generators. Argo CD
+  refreshes them on a PR's `labeled`, `unlabeled`, `opened`, `synchronize`,
+  `closed` and `reopened` events, so adding the `preview` label creates the
+  `pr-<N>` Stage within seconds. Without it, the generators' poll
+  (`requeueAfterSeconds`) decides: up to 3 minutes at 180s.
 
-The shared secret is in the Akuity Portal (the `se-demo-iac` instance's
-Settings > Webhooks, GitHub) and on the repo webhook. Nothing else holds
-it. To rotate, generate a value and set it in both places.
+Both hooks share one secret: the instance has a single GitHub webhook
+secret, in the Akuity Portal (`se-demo-iac` > Settings > Webhooks,
+GitHub). Nothing else holds it. To rotate, generate a value, set it in the
+Portal, then update **both** repo hooks. Until a hook has the new value,
+its deliveries fail the signature check and that repo falls back to
+polling.
 
 GitHub's Recent Deliveries can't tell you whether the secrets match: the
 Akuity endpoint answers 200 to every request and checks the signature after
@@ -237,9 +247,11 @@ forwarding it. Check the instance's logs instead (needs `akuity login`):
 ```bash
 akuity argocd instance logs se-demo-iac --organization-name=demo \
   --component=argocd-applicationset-controller --since=600 \
-  | grep -Ei 'push event|hmac'
+  | grep -Ei 'push event|pull.request|refresh|hmac'
 ```
 
-A push to `main` should log `Received push event ...` and
-`refresh ApplicationSet argocd/team-ada from webhook`. A mismatch logs
+A push to sedemo-platform `main` should log `Received push event ...` and
+`refresh ApplicationSet argocd/team-ada from webhook`. A label change on an
+akkoma-helm PR should refresh `argocd/team-ada-preview-stages` and
+`argocd/team-ada-previews`. A mismatch logs
 `Webhook processing failed: HMAC verification failed`.
