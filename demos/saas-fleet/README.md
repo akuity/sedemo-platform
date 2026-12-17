@@ -82,14 +82,14 @@ others).
 | `make release VERSION=0.8.0` | package and push a good `saas-bootstrap` (colour by minor version: 1 blue, 2 green, 3 yellow, 4 purple, 5 orange, else blue) |
 | `make release-bad VERSION=0.8.1` | api readiness can never pass: `tier-healthy` fails |
 | `make release-errors VERSION=0.8.1` | api Ready but about 85% of `/color` requests fail: only `error-rate` catches it |
-| `make resume STAGE=internal` | lift the hold a rollback leaves (promotes the newest Freight) |
+| `make resume STAGE=internal` | lift the hold a rollback leaves: waits until Kargo has the newest chart in the registry, then promotes exactly that |
 | `make rollback STAGE=internal` | roll a Stage back to its previous verified Freight by hand (also sets a hold) |
 | `make new-env NAME=sf-st-initech TIER=single-tenant TENANT=initech` | a new environment: kind cluster, registration, agent, labels; prints phase timings |
 | `make del-env NAME=sf-st-initech` | remove it: labels first, then registration and cluster |
 | `./byoc-firewall.sh sf-byoc-globex on\|off\|status` | egress-only: drop new inbound connections except the API server |
 | `make airgap` | air gap on for `sf-airgap-hooli` (`./airgap-net.sh airgap\|restore\|status`) |
 | `make bundle VERSION=x.y.z` | vendor side: export what Kargo approved for byoc-airgap |
-| `make import VERSION=x.y.z` | customer side: load the bundle into the site registry |
+| `make import VERSION=x.y.z` | customer side: load the bundle into the site registry and hard-refresh the site's root Application (`./import.sh <tar> --no-refresh` leaves it to the poll: 3 to 6 min) |
 | `test/airgap-checks.sh offline\|release <v>` | the site reaches only its registry; the release arrived |
 | `test/run-through.sh` | every beat below, scripted, checked and timed (`PAUSE=1` waits before each) |
 | `make teardown` | remove everything saas-fleet; `./99-teardown.sh --registry` also drops the chart registry |
@@ -108,8 +108,9 @@ others).
    auto-promotion hold (`make resume STAGE=internal` if a rehearsal left one).
 4. `sf-st-initech` absent (`make del-env NAME=sf-st-initech`).
 5. Hooli on the byoc-airgap version: `test/airgap-checks.sh release <version>`.
-6. Pick the next versions: if the registry's newest is 0.9.2, demo with
-   1.0.0 (good), 1.0.1 (bad), 1.0.2 (fixed). Versions only go up.
+6. Pick the next versions: if the registry's newest is 0.10.2, demo with
+   0.11.0 (good), 0.11.1 (bad), 0.11.2 (fixed). Versions only go up.
+   Publish the fixed release before `make resume`.
 7. Optional, to keep the live new-environment beat short: create the kind
    cluster beforehand (`kind create cluster --name sf-st-initech`); then
    `make new-env` skips that phase.
@@ -174,6 +175,20 @@ resource "akp_cluster" "st_initech" {
 
 ## Rehearsal results (Argo CD v3.5.9-ak, agent 0.5.110, Kargo v1.12.5-ak, Dec 2026)
 
+Full scripted run (`test/run-through.sh`, 2026-12-17, fleet rebuilt from
+scratch by `00-setup.sh` in about 15 min): **654 s, every check PASS.**
+
+| Beat | Time |
+|---|---|
+| Good release, internal to single-tenant | 103 s |
+| Bad release fails at internal, rolled back, other tiers untouched | 108 s |
+| Fixed release, `make resume`, through single-tenant | 115 s |
+| New environment created (199 s to healthy, on its tier's version) and removed | 225 s |
+| byoc-egress approved and verified | 66 s |
+| byoc-airgap approved, bundled, imported; site live 10 s after import | 37 s |
+
+Earlier results by beat:
+
 | Beat | Result |
 |---|---|
 | Good release, internal to single-tenant | 2m46s (0.2.0); 87-114 s once images are cached; each verification 14-19 s |
@@ -204,8 +219,8 @@ resource "akp_cluster" "st_initech" {
   per connection attempt; the control plane still reports the site
   unknown. Don't read that column on screen.
 - No push webhook on the repo: verification hard-refreshes the apps, so
-  timing does not depend on Git polling; the air-gapped site polls its
-  registry every 3 minutes (hard refresh at the site to skip the wait).
+  timing does not depend on Git polling. The air-gapped site's import
+  station refreshes its own Argo CD.
 
 ## Gotchas found while building
 
@@ -220,6 +235,17 @@ resource "akp_cluster" "st_initech" {
   until deregistration, about 6 min).
 - `docker save --platform` can refuse an image whose layers are present
   (OrbStack); agent images go into the site registry with `oras` instead.
+- The Warehouse polls every minute but took about 3 min 15 s to list a new
+  chart; `release.sh` refreshes it right after the push (305 s to 81-103 s
+  for the good-release beat).
+- `kargo refresh warehouse` is asynchronous: promoting "the newest Freight"
+  straight after it re-promoted the bad release. `resume.sh` waits for the
+  newest chart and promotes that Freight by name.
+- At the air-gapped site, a new chart in the registry is seen on the next
+  poll after the repo-server's 3-min revision cache expires: 3 to 6 min
+  passively. `import.sh` hard-refreshes the root Application.
+- `argocd app delete --wait` can hang on an app that is already gone (Argo CD
+  answers "permission denied" for missing apps); the teardown does not wait.
 
 ## Teardown
 

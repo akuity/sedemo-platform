@@ -74,6 +74,11 @@ require_kargo_demo() {
     echo "Run: kargo login ${KARGO_API} --sso" >&2
     return 1
   fi
+  # The SSO token expires; catch it here, not halfway through a setup.
+  if ! kargo get projects >/dev/null 2>&1; then
+    echo "kargo login has expired. Run: kargo login ${KARGO_API} --sso" >&2
+    return 1
+  fi
 }
 
 # apply_agent <name>: fetch and apply the cluster's Argo CD agent manifests.

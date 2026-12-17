@@ -332,10 +332,19 @@ Revised 2026-12-10 after the edge-offline air-gapped first-boot test (branch `fe
 - Produces: `99-teardown.sh`: guard on `kargo config view` apiAddress == `https://kargo.akpdemoapps.link`; delete Kargo project `saas-fleet` and wait until it is gone while `sf-hub` is still running (the agent clears finalizers on sharded Warehouse and Stages; deleting it first strands the project in Terminating, per edge-offline); then `akuity kargo agent delete "${KG[@]}" sf-hub`; `argocd appset delete saas-fleet`; `argocd app delete` remaining `saas-fleet-*` with `--cascade=false`; `akuity argocd cluster delete` and `kind delete cluster` for every `sf-*`; stop `sf-airgap-registry`. Never touches other names.
 - Produces: README on the shared template: story, talk-track beats per minute from the spec, diagram, URLs, pre-demo checklist (logins, `00-setup.sh`, baseline `0.2.0` everywhere, initech absent), known limitations (air-gapped shows no live status; laptop clusters stand in for cloud accounts; health checks instead of metrics), the `akp_cluster` Terraform equivalent, open source vs Akuity paid per feature (marked CONFIRM where Ada has not confirmed).
 
-- [ ] **Step 1: Failing check (Review Focus: teardown scope).** Before teardown, record `argocd app list -o name | rg -v saas-fleet | sort` and `kargo get projects -o name | rg -v saas-fleet | sort`; after `./99-teardown.sh` both lists are identical and `kind get clusters | rg '^sf-'` is empty.
-- [ ] **Step 2:** Write teardown and README.
-- [ ] **Step 3: Passing check.** As Step 1. Then `./00-setup.sh` from scratch and one full scripted run: good release, bad release, new env, byoc-egress, air-gapped; record total time.
-- [ ] **Step 4:** Commit `saas-fleet: teardown and README`; push `feature/saas-fleet`.
+- [x] **Step 1: Failing check (Review Focus: teardown scope).** Before teardown, record `argocd app list -o name | rg -v saas-fleet | sort` and `kargo get projects -o name | rg -v saas-fleet | sort`; after `./99-teardown.sh` both lists are identical and `kind get clusters | rg '^sf-'` is empty.
+- [x] **Step 2:** Write teardown and README.
+- [x] **Step 3: Passing check.** As Step 1. Then `./00-setup.sh` from scratch and one full scripted run: good release, bad release, new env, byoc-egress, air-gapped; record total time.
+- [x] **Step 4:** Commit `saas-fleet: teardown and README`; push `feature/saas-fleet`.
+
+**Result (2026-12-17):** Passed.
+
+- Teardown (32 s): before/after lists of the other 220 Argo CD apps, 28 Kargo projects and 7 clusters identical; no `sf-*` cluster left in Akuity or kind. The `saas-fleet` AppProject stays (delete refused by RBAC, as for edge-offline); setup re-applies it. `sf-registry` is kept by default: the tier pins in Git point into it.
+- Rebuild with `00-setup.sh`: about 15 min (agents dominate), then the new Kargo project took 0.7.0 through the three auto tiers in about 2 min.
+- `test/run-through.sh` (new): first run 1141 s with two real defects, both fixed: the Warehouse took 3 min 15 s to list each release (`release.sh` now refreshes it), and `resume.sh` re-promoted the bad release because the refresh is asynchronous (now waits for the newest chart and promotes it by name). Second run 705 s; the air-gapped site needed 5.5 min to notice the bundle passively (poll plus repo-server revision cache), so `import.sh` now hard-refreshes the root Application. Third run **654 s, all PASS**: good 103 s, bad and rollback 108 s, fix and resume 115 s, new env 225 s, byoc-egress 66 s, air-gapped 37 s (live 10 s after import).
+- Deviation: the checklist says "every environment on one version, no holds" instead of "baseline 0.2.0": versions only go up.
+- Customer names removed from comments and this plan; earlier commits' diffs still contain them (squash merge keeps them off main).
+- Edge-offline sites `edge-commissioned` and `edge-airgap` torn down (Ada, 2026-12-17); `airgap-test` AppProject left (RBAC).
 
 ### Task 12: Close out
 

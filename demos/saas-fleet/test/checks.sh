@@ -25,10 +25,12 @@ appset_count() {
     | jq -s '[.[] | if type == "array" then .[] else . end | select(. != null)] | length'
 }
 
-# tier_version <tier>: the bootstrap chart version a tier pins in Git.
+# tier_version <tier>: the bootstrap chart version a tier pins in Git, on the
+# remote branch (Kargo pushes there; the local checkout may be behind).
 tier_version() {
-  yq -r '.dependencies[] | select(.name == "saas-bootstrap") | .version' \
-    "${SF_DIR:?source lib.sh first}/tiers/$1/Chart.yaml"
+  git -C "${SF_DIR:?source lib.sh first}" fetch -q origin "${GIT_BRANCH}"
+  git -C "${SF_DIR}" show "origin/${GIT_BRANCH}:demos/saas-fleet/tiers/$1/Chart.yaml" \
+    | yq -r '.dependencies[] | select(.name == "saas-bootstrap") | .version'
 }
 
 # Kargo Freight history entries hold items keyed by origin
@@ -38,7 +40,7 @@ stage_json() { kargo get stage "$1" --project "${PROJECT:-saas-fleet}" -o json 2
 # stage_now <stage>: "<chart version> <verification phase> <freight name>" of the current Freight.
 stage_now() {
   stage_json "$1" | jq -r '.status.freightHistory[0] as $h
-    | ($h.items | to_entries[0].value) as $f
+    | ((($h.items) // {}) | to_entries[0].value // {}) as $f
     | "\([$f.charts[]?.version][0] // "-") \($h.verificationHistory[0].phase // "-") \($f.name // "-")"'
 }
 # wait_stage <stage> <version> <phase> <timeout s>: wait until the Stage's

@@ -41,3 +41,7 @@ fi
 helm package "${work}/saas-bootstrap" -d "${work}" >/dev/null
 helm push --plain-http "${work}/saas-bootstrap-${version}.tgz" "${CHART_PUSH_REPO}" 2>&1 \
   | awk '/Pushed|Digest/'
+# Kargo's Warehouse polls every minute but took about 3 min to list a new
+# chart in rehearsal; ask it to look now (needs kargo login; harmless without).
+kargo refresh warehouse bootstrap --project "${PROJECT}" >/dev/null 2>&1 \
+  && echo "Kargo Warehouse refreshed" || true
