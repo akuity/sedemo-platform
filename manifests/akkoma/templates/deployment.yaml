@@ -8,7 +8,7 @@ metadata:
     helm.sh/chart: akkoma-0.6.2
     app.kubernetes.io/name: akkoma
     app.kubernetes.io/instance: team-ada-pr-60
-    app.kubernetes.io/version: "v3.20.1"
+    app.kubernetes.io/version: "v3.20.3"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: akkoma
 spec:
@@ -24,7 +24,7 @@ spec:
     metadata:
       annotations:
         # Force pod restart on config/secret changes
-        checksum/config: a0011342be9661b78d050b134f205dbec34ee025b4a02d78339d42a1f580863b
+        checksum/config: 4dbf3061c855ae900cf4c72f74df010f1d7575d950831230bc277adf63f90e6a
         checksum/secret: 01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b
       labels:
         app.kubernetes.io/name: akkoma
@@ -73,12 +73,13 @@ spec:
             memory: 16Mi
       # Run database migrations before starting Akkoma
       - name: db-migrate
-        image: "ghcr.io/adamancini/akkoma:fix-helm-push-retry-20261217171300-839f3894@sha256:4c20dd6896300272c3bf04e1c46ae2d508f1a180cb5c41e133d2861a4a4293bd"
+        image: "ghcr.io/adamancini/akkoma:fix-helm-push-retry-20261217201226-b2df4469@sha256:7837599a6413f22d8fb7e04b49b6fdd59276842aee1693227de6a036c5f15c5d"
         imagePullPolicy: IfNotPresent
         command:
         - sh
         - -c
         - |
+          n=$(ulimit -n); if [ -n "${ERL_MAX_PORTS:-}" ] && { [ "$n" = unlimited ] || [ "$n" -gt "$ERL_MAX_PORTS" ]; }; then ulimit -n "$ERL_MAX_PORTS"; fi
           echo "Running database migrations..."
           /opt/akkoma/bin/pleroma_ctl migrate
           echo "Migrations complete!"
@@ -200,8 +201,14 @@ spec:
             drop:
             - ALL
           readOnlyRootFilesystem: true
-        image: "ghcr.io/adamancini/akkoma:fix-helm-push-retry-20261217171300-839f3894@sha256:4c20dd6896300272c3bf04e1c46ae2d508f1a180cb5c41e133d2861a4a4293bd"
+        image: "ghcr.io/adamancini/akkoma:fix-helm-push-retry-20261217201226-b2df4469@sha256:7837599a6413f22d8fb7e04b49b6fdd59276842aee1693227de6a036c5f15c5d"
         imagePullPolicy: IfNotPresent
+        command:
+        - sh
+        - -c
+        - |
+          n=$(ulimit -n); if [ -n "${ERL_MAX_PORTS:-}" ] && { [ "$n" = unlimited ] || [ "$n" -gt "$ERL_MAX_PORTS" ]; }; then ulimit -n "$ERL_MAX_PORTS"; fi
+          exec /opt/akkoma/bin/pleroma start
         ports:
         - name: http
           containerPort: 4000
