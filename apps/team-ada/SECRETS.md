@@ -172,28 +172,63 @@ The receiver's Secret, `akkoma-helm-webhook` (key `secret`), lives in the
 `team-ada` project namespace. It can't come from git: Kargo's admission
 webhook blocks GitOps writes to Secrets in project namespaces, and ESO's
 `kargo.akuity.io/secret-sync` only reaches the shared namespace. Create it
-through the Kargo API instead. No AWS entry backs it. If it's lost, make a
-new value and set it in both places. The value never has to leave the
-command:
+through the Kargo API instead. No AWS entry backs it.
+
+Two things to know before running this:
+
+- **The receiver URL is derived from the secret.** Changing the secret
+  changes the URL, so the GitHub webhook must be updated with both.
+- **The ProjectConfig doesn't watch Secrets.** After creating or changing
+  the secret, `kargo refresh projectconfig`, or it keeps reporting the old
+  state (e.g. `Ready: False`, secret not found) until its error backoff
+  expires.
+
+Run it as one block, so the value never leaves the shell. If it stops
+partway, rerun it with `kargo update` and `gh api -X PATCH`: the value of a
+half-finished run is lost.
 
 ```bash
 secret=$(openssl rand -hex 32)
 
 kargo create generic-credentials --project=team-ada akkoma-helm-webhook \
   --description="akkoma-helm GitHub webhook secret" --set secret="$secret"
-# To rotate instead: kargo update generic-credentials ... --set secret="$secret"
+# To rotate: kargo update generic-credentials --project=team-ada \
+#   akkoma-helm-webhook --set secret="$secret"
+kargo refresh projectconfig --project=team-ada
+sleep 10  # until .status.webhookReceivers shows the new URL
 
-url=$(kargo get projectconfig team-ada --project=team-ada -o json \
+url=$(kargo get projectconfig --project=team-ada -o json \
   | jq -r '.status.webhookReceivers[] | select(.name == "akkoma-helm") | .url')
 
 gh api repos/adamancini/akkoma-helm/hooks -f name=web -F active=true \
   -f 'events[]=push' -f 'events[]=package' \
-  -f config[url]="$url" -f config[content_type]=json -f config[secret]="$secret"
-# To rotate instead: gh api -X PATCH repos/adamancini/akkoma-helm/hooks/<id> \
-#   -f config[url]="$url" -f config[content_type]=json -f config[secret]="$secret"
-unset secret
+  -f "config[url]=$url" -f config[content_type]=json -f "config[secret]=$secret"
+# To rotate: gh api -X PATCH repos/adamancini/akkoma-helm/hooks/<id> \
+#   -f "config[url]=$url" -f config[content_type]=json -f "config[secret]=$secret"
+unset secret url
 ```
 
 GitHub sends a `ping` on creation. Check it under the repo's
 Settings > Webhooks > Recent Deliveries: it should show 200. A 401 or 403
 there means the two secrets differ.
+
+## Argo CD: webhook from this repo
+
+`akuity/sedemo-platform` has a push webhook to the `se-demo-iac` Argo CD
+instance, `https://argo.akpdemoapps.link/api/webhook`. The Akuity Platform
+forwards it to both the API server and the ApplicationSet controller.
+
+team-ada depends on it for speed, not correctness. Kargo's `promote` task
+commits `env/<stage>/release.yaml`, then `argocd-update` syncs the
+Application. That Application comes from the `team-ada` ApplicationSet's
+git files generator, which only regenerates it on its own poll. Without the
+webhook, Kargo re-syncs the old spec, backs off (16s, 34s, 69s, 130s,
+260s...), and each dev, staging or prod promotion takes 6 to 9 minutes
+longer than the deploy.
+
+The shared secret is in the Akuity Portal (the `se-demo-iac` instance's
+Settings > Webhooks, GitHub) and on the repo webhook. Nothing else holds
+it. To rotate, generate a value and set it in both places. A `ping` returns
+200 whether or not the secrets match, so check a real push instead: under
+Settings > Webhooks > Recent Deliveries, a `push` delivery returning 400
+with an HMAC error means they differ.
