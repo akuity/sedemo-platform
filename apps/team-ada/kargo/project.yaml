@@ -34,6 +34,11 @@ spec:
   - stageSelector:
       name: regex:^pr-[0-9]+$
     autoPromotionEnabled: true
+  # Every new upstream Akkoma tag. It only dispatches a check and, for a
+  # newer tag, opens a bump PR on akkoma-helm; merging that is the human gate.
+  - stageSelector:
+      name: akkoma-upstream
+    autoPromotionEnabled: true
   # adamancini/akkoma-helm's repo webhook (Pushes + Packages) posts here, so
   # Warehouses refresh on a push or a ghcr image/chart push instead of
   # waiting for their poll interval, which stays as the fallback. The

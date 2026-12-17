@@ -15,10 +15,13 @@ path, so a promotion is a single rollout.
 ## Pipeline
 
 akkoma-helm's CI only builds and packages; Kargo decides what is released and
-where it goes. There are two lanes, one per Warehouse:
+where it goes. There are two deploy lanes, one per Warehouse, plus an upstream
+watch that feeds the first:
 
 ```text
-akkoma-main     →  dev (auto, every main commit)  →  release (manual: cuts chart X.Y.Z)
+akkoma-upstream →  akkoma-upstream (auto: check / open bump PR)
+                       ┊ akkoma-helm akkoma-upstream.yml → PR → merge
+akkoma-main     →  dev (auto, every main commit)  →  release-semver (manual: cuts chart X.Y.Z)
                                                            ┊ akkoma-helm release.yml
 akkoma-release  →  staging (auto, Jira QA gate)   →  prod (manual, Jira VP gate)
 ```
@@ -29,6 +32,8 @@ akkoma-release  →  staging (auto, Jira QA gate)   →  prod (manual, Jira VP g
 - **`akkoma-release`** sees only chart releases `X.Y.Z` and the Akkoma-version
   image tag `vX.Y.Z` each one pins. That's the only Freight staging and prod
   can receive.
+- **`akkoma-upstream`** sees upstream Akkoma release tags (`vX.Y.Z` on
+  `akkoma.dev/AkkomaGang/akkoma`). See [Upstream Akkoma releases](#upstream-akkoma-releases).
 
 ## Stages
 
@@ -39,6 +44,29 @@ akkoma-release  →  staging (auto, Jira QA gate)   →  prod (manual, Jira VP g
 | `staging` | `team-ada-staging` | yes (blocks until the Jira ticket reaches `UAT`) | `akkoma-release` |
 | `prod` | `team-ada-prod` | no | `akkoma-release`, via `staging` |
 | `pr-<N>` | `team-ada-pr-<N>` | yes | `akkoma-pr-<N>` (one per PR, see [PR previews](#pr-previews)) |
+| `akkoma-upstream` | none (deploys nothing) | yes | `akkoma-upstream` |
+
+## Upstream Akkoma releases
+
+The `akkoma-upstream` Warehouse polls Akkoma's git tags hourly
+(`>=3.20.0`). Each new tag becomes Freight, aliased `akkoma-vX.Y.Z`, and is
+auto-promoted to the `akkoma-upstream` Stage. That Stage dispatches
+akkoma-helm's `akkoma-upstream.yml` with the tag and its commit, because only
+a workflow can download, hash and verify the release archives:
+
+- **Newer than akkoma-helm's `appVersion`:** the workflow pins the archives
+  and pushes `akkoma-upstream-<tag>`. The Stage opens the PR with its own PAT
+  (so CI runs) and labels it `preview`, so the bump also gets a `pr-<N>`
+  environment. Merging the PR sends it down the `akkoma-main` lane.
+- **Same as `appVersion`:** the workflow re-checks the pinned archives
+  against upstream and fails if they've been replaced. Upstream overwrote
+  v3.20.1's only build on 2026-12-12. **To demo on demand, re-promote the
+  current Freight.**
+- **Older:** nothing to do.
+
+The Freight carries `upstreamCheckRun` and `bumpPR` metadata, and the
+promotion links to both. It uses the `team-ada-akkoma-helm-creds` PAT (Actions
+and Pull requests: write); see SECRETS.md.
 
 ## PR previews
 
