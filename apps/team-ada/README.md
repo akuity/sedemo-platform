@@ -132,6 +132,12 @@ akkoma-helm's CI on every PR.
    `release.yml` refuses versions that aren't newer than the last release, and
    commits without a dev chart. It re-tags the exact image dev ran and
    repackages the exact chart dev ran.
+
+   The image's `<appVersion>` tag is write-once. If the image changed without
+   an Akkoma bump (an Alpine digest update, say), the run fails with "already
+   exists at sha256:…". Promote again and tick **Overwrite image tag** on the
+   form. That moves the tag to this build, so releases that already pin that
+   tag pull the new image too.
 3. A few minutes later `akkoma-release` picks up chart `X.Y.Z`, and staging
    auto-promotes it. The promotion sets that Freight's **alias** to
    `vX.Y.Z`, so the release is easy to identify through staging and prod,

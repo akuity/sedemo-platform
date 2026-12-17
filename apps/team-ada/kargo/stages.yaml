@@ -116,10 +116,21 @@ spec:
                 title: Release version
                 description: SemVer for the chart release, e.g. 0.9.0 or v0.9.0
                 pattern: "^v?[0-9]+\\.[0-9]+\\.[0-9]+$"
+              overwriteImageTag:
+                type: boolean
+                title: Overwrite image tag
+                description: >-
+                  Move the existing <appVersion> image tag to this build. Only
+                  for an image that changed without an Akkoma bump (e.g. an
+                  Alpine digest update); releases already pinning that tag
+                  will pull the new image.
+                default: false
       - uses: compose-output
         as: rel
         config:
           version: ${{ quote(trimPrefix(outputs.input.values.version, 'v')) }}
+          # GitHub workflow_dispatch inputs are strings.
+          overwrite: ${{ quote(string(outputs.input.values.overwriteImageTag ?? false)) }}
           # dev chart version is 0.0.0-main.<ts>.g<sha8>. quote(): an
           # all-digit sha would otherwise be turned into a number.
           sha: ${{ quote(split(chartFrom(vars.chart).Version, '.g')[1]) }}
@@ -141,6 +152,7 @@ spec:
             freight: ${{ ctx.targetFreight.name }}
             version: ${{ quote(outputs.rel.version) }}
             sha: ${{ quote(outputs.rel.sha) }}
+            overwriteImageTag: ${{ quote(outputs.rel.overwrite) }}
             respondedAt: ${{ quote(outputs.input.respondedAt) }}
       # release.yml enforces the packaging rules (version newer than the last
       # release, write-once image tag, ...) and fails the run if one is broken.
@@ -153,6 +165,7 @@ spec:
           inputs:
             sha: ${{ quote(outputs.rel.sha) }}
             version: ${{ quote(outputs.rel.version) }}
+            overwrite-image-tag: ${{ quote(outputs.rel.overwrite) }}
           timeout: 120
       - uses: gha-wait-for-workflow
         config:
