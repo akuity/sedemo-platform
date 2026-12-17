@@ -34,3 +34,14 @@ spec:
   - stageSelector:
       name: regex:^pr-[0-9]+$
     autoPromotionEnabled: true
+  # adamancini/akkoma-helm's repo webhook (Pushes + Packages) posts here, so
+  # Warehouses refresh on a push or a ghcr image/chart push instead of
+  # waiting for their poll interval, which stays as the fallback. The
+  # Secret (key `secret`) can't come from git: Kargo's admission webhook
+  # blocks GitOps writes to Secrets in project namespaces. See
+  # apps/team-ada/SECRETS.md, "Kargo: webhook receiver".
+  webhookReceivers:
+  - name: akkoma-helm
+    github:
+      secretRef:
+        name: akkoma-helm-webhook

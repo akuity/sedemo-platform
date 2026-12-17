@@ -158,3 +158,42 @@ Then check that it reports `SecretSynced`:
 ```bash
 kubectl -n akuity get externalsecret <name>
 ```
+
+## Kargo: webhook receiver
+
+team-ada's `ProjectConfig` has a `github` webhook receiver, `akkoma-helm`.
+`adamancini/akkoma-helm` has a repo webhook pointing at it, sending
+**Pushes** and **Packages**, so Warehouses refresh on a new commit or a new
+ghcr image or chart. Without it they fall back to polling every 5 minutes.
+Package events only reach the repo's webhook because both ghcr packages
+(`akkoma`, `charts/akkoma`) are linked to the repo.
+
+The receiver's Secret, `akkoma-helm-webhook` (key `secret`), lives in the
+`team-ada` project namespace. It can't come from git: Kargo's admission
+webhook blocks GitOps writes to Secrets in project namespaces, and ESO's
+`kargo.akuity.io/secret-sync` only reaches the shared namespace. Create it
+through the Kargo API instead. No AWS entry backs it. If it's lost, make a
+new value and set it in both places. The value never has to leave the
+command:
+
+```bash
+secret=$(openssl rand -hex 32)
+
+kargo create generic-credentials --project=team-ada akkoma-helm-webhook \
+  --description="akkoma-helm GitHub webhook secret" --set secret="$secret"
+# To rotate instead: kargo update generic-credentials ... --set secret="$secret"
+
+url=$(kargo get projectconfig team-ada --project=team-ada -o json \
+  | jq -r '.status.webhookReceivers[] | select(.name == "akkoma-helm") | .url')
+
+gh api repos/adamancini/akkoma-helm/hooks -f name=web -F active=true \
+  -f 'events[]=push' -f 'events[]=package' \
+  -f config[url]="$url" -f config[content_type]=json -f config[secret]="$secret"
+# To rotate instead: gh api -X PATCH repos/adamancini/akkoma-helm/hooks/<id> \
+#   -f config[url]="$url" -f config[content_type]=json -f config[secret]="$secret"
+unset secret
+```
+
+GitHub sends a `ping` on creation. Check it under the repo's
+Settings > Webhooks > Recent Deliveries: it should show 200. A 401 or 403
+there means the two secrets differ.
