@@ -228,7 +228,18 @@ longer than the deploy.
 
 The shared secret is in the Akuity Portal (the `se-demo-iac` instance's
 Settings > Webhooks, GitHub) and on the repo webhook. Nothing else holds
-it. To rotate, generate a value and set it in both places. A `ping` returns
-200 whether or not the secrets match, so check a real push instead: under
-Settings > Webhooks > Recent Deliveries, a `push` delivery returning 400
-with an HMAC error means they differ.
+it. To rotate, generate a value and set it in both places.
+
+GitHub's Recent Deliveries can't tell you whether the secrets match: the
+Akuity endpoint answers 200 to every request and checks the signature after
+forwarding it. Check the instance's logs instead (needs `akuity login`):
+
+```bash
+akuity argocd instance logs se-demo-iac --organization-name=demo \
+  --component=argocd-applicationset-controller --since=600 \
+  | grep -Ei 'push event|hmac'
+```
+
+A push to `main` should log `Received push event ...` and
+`refresh ApplicationSet argocd/team-ada from webhook`. A mismatch logs
+`Webhook processing failed: HMAC verification failed`.
