@@ -13,6 +13,12 @@
 # The PR generator lists PRs with `application-set-secret` (the shared PAT
 # demo-ephemeral uses); akkoma-helm is public, so any valid token can read it.
 #
+# akkoma-helm has a repo webhook (Pull requests) to the se-demo-iac Argo CD
+# instance, so labeling, unlabeling, pushing to or closing a PR refreshes
+# both generators within seconds. requeueAfterSeconds is only the fallback
+# for a missed webhook: 60s costs each generator one GitHub API call a
+# minute on the shared PAT. See SECRETS.md, "Argo CD: webhooks".
+#
 # yaml-language-server: $schema=https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/argoproj.io/applicationset_v1alpha1.json
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
@@ -34,7 +40,7 @@ spec:
           key: token
         labels:
         - preview
-      requeueAfterSeconds: 180
+      requeueAfterSeconds: 60
   template:
     metadata:
       name: 'team-ada-preview-stage-pr-{{.number}}'
@@ -91,7 +97,7 @@ spec:
           key: token
         labels:
         - preview
-      requeueAfterSeconds: 180
+      requeueAfterSeconds: 60
   template:
     metadata:
       name: 'team-ada-pr-{{.number}}'

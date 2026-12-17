@@ -50,7 +50,7 @@ notes.
 
 ```text
 akkoma-helm PR #N labeled `preview`
-  → ApplicationSet team-ada-preview-stages (PR generator, polls every 3 min)
+  → ApplicationSet team-ada-preview-stages (PR generator: akkoma-helm PR webhook, 60s poll as fallback)
       → Warehouse akkoma-pr-<N>: PR branch commits + that branch's images
       → Stage pr-<N> (auto-promote):
           helm-template the PR's chart (from its commit) with env/values.yaml
