@@ -908,7 +908,7 @@ spec:
           - icon: faGithub
             label: "${{ outputs.branch.exists ? 'bump PR' : 'no bump needed' }}"
             tooltip: PR bumping akkoma-helm to this tag, if one was needed
-            url: ${{ outputs.pr?.pr?.url ?? vars.repoURL + '/pulls?q=head%3A' + outputs.up.branch }}
+            url: ${{ outputs.pr?.pr?.url ?? (vars.repoURL + '/pulls?q=head%3A' + outputs.up.branch) }}
       - uses: record-audit-event
         retry:
           errorThreshold: 3
