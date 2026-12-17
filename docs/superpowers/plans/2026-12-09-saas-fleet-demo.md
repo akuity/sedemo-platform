@@ -305,11 +305,23 @@ Revised 2026-12-10 after the edge-offline air-gapped first-boot test (branch `fe
 - Produces: `bundle.sh <version>` (connected side, plays the vendor's export): packages `airgap/hooli` at the version Kargo committed as chart `saas-airgap-hooli:<version>`, plus `saas-bootstrap` and every image in its render, into `out/bundle-<version>.tar` (OCI layout via `oras`, plus `index.txt`). `import.sh out/bundle-<version>.tar` (plays the customer's transfer) loads it into `localhost:5050`.
 - Talk track: the site appears in the Akuity cluster list as never connected; nothing reports back. Kargo's Freight history on `byoc-airgap` is the record of what was shipped. The local `argocd admin dashboard -n akuity --kube-context kind-sf-airgap-hooli` shows the site's own view.
 
-- [ ] **Step 1: Failing check (offline is real).** `netcheck`-style pod in `sf-airgap-hooli`: ghcr.io and the Akuity agent host unreachable, `sf-airgap-registry:5000` reachable. Fails before setup.
-- [ ] **Step 2: Failing check (release reaches the site).** After promoting byoc-airgap to `0.2.0`, `./bundle.sh 0.2.0` and `./import.sh out/bundle-0.2.0.tar`: the root Application in `sf-airgap-hooli` (namespace `akuity`) is `Synced Healthy` within 4 min with no further action, and ConfigMap `saas-info` shows `TENANT=hooli` and `CHART_VERSION=0.2.0`, while the outage is still on.
-- [ ] **Step 3:** Write setup, site config, install, wrapper chart, stage, bundle and import scripts. Check whether the empty volume ConfigMaps suffice (the test copied populated ones); if not, copy the three from a connected site once and commit them without secrets.
-- [ ] **Step 4: Passing checks.** Steps 1 and 2 pass; registry logs show image pulls from `sf-airgap-registry`; Kargo shows the `byoc-airgap` approval.
-- [ ] **Step 5:** Commit `saas-fleet: air-gapped customer with a never-connected agent`.
+- [x] **Step 1: Failing check (offline is real).** `netcheck`-style pod in `sf-airgap-hooli`: ghcr.io and the Akuity agent host unreachable, `sf-airgap-registry:5000` reachable. Fails before setup.
+- [x] **Step 2: Failing check (release reaches the site).** After promoting byoc-airgap to `0.2.0`, `./bundle.sh 0.2.0` and `./import.sh out/bundle-0.2.0.tar`: the root Application in `sf-airgap-hooli` (namespace `akuity`) is `Synced Healthy` within 4 min with no further action, and ConfigMap `saas-info` shows `TENANT=hooli` and `CHART_VERSION=0.2.0`, while the outage is still on.
+- [x] **Step 3:** Write setup, site config, install, wrapper chart, stage, bundle and import scripts. Check whether the empty volume ConfigMaps suffice (the test copied populated ones); if not, copy the three from a connected site once and commit them without secrets.
+- [x] **Step 4: Passing checks.** Steps 1 and 2 pass; registry logs show image pulls from `sf-airgap-registry`; Kargo shows the `byoc-airgap` approval.
+- [x] **Step 5:** Commit `saas-fleet: air-gapped customer with a never-connected agent`.
+
+**Result (2026-12-17):** Passed, and an update was delivered as well as the first install.
+
+- `test/airgap-checks.sh offline`: failed before setup (no cluster); after `airgap-setup.sh` (38 s), ghcr.io and the agent server UNREACHABLE from the site, `sf-airgap-registry:5000` reachable.
+- **Empty volume ConfigMaps suffice.** `argocd-cm` (annotation tracking only), empty `argocd-tls-certs-cm`, `argocd-gpg-keys-cm` and `argocd-ssh-known-hosts-cm`, and a generated `argocd-secret`, all `part-of: argocd`: controller, repo-server and notifications up in about 50 s with zero restarts. Nothing copied from a connected site.
+- Deviation: agent images go into the site registry with `oras cp` (mirror for `us-docker.pkg.dev` too), not `docker save | ctr import`. On OrbStack, `docker save --platform linux/arm64` refused a locally present arm64 image (`curlimages/curl:8.11.1`; a plain save gave an 8 KB tarball). The registry route is also what a real customer does.
+- `bundle.sh` refuses a version Kargo has not approved (`byoc-airgap is at 0.0.0 ..., not 0.6.0`), then exports exactly the committed `airgap/hooli`.
+- 0.6.0 (first install): `kargo promote --stage byoc-airgap` commit `48a97caf`; bundle 4 s, 5.5 MB (one image, one chart); import 0.7 s; root Application Synced/Healthy at 0.6.0 **120 s after import with no action at the site**; `TENANT=hooli`, `TIER=byoc-airgap`, `FEATURE_FLAGS={"newCheckout":false}`; registry log shows the image pull.
+- 0.7.0 (update): release, auto through single-tenant in about 90 s; byoc-egress approved and verified in 15 s; byoc-airgap approved (`85ec6ed0`); bundle, import; Synced/Healthy at 0.7.0 **175 s after import**, still air-gapped (the normal 3-min poll; a local hard refresh would make it seconds).
+- The control plane never heard from the site: Akuity health `UNKNOWN`, no agent version, no labels; no `hooli` app on the instance. Kargo's byoc-airgap Freight history (0.7.0, 0.6.0) is the record of what shipped.
+- `akuity-agent` pods report Ready for the first ~35 s of each tunnel attempt ("connected for 10s and is considered healthy") until the dial times out. Not a leak (drop counter rising, control plane UNKNOWN), but don't read their Ready column on stage.
+- Risk carried into the talk track: the air gap lives in the node container. After a laptop reboot run `./airgap-net.sh airgap` before anything else, or the agent connects and removes the site's own Applications (edge-offline finding, 2026-12-16). Task 11 teardown must also remove `sf-airgap-registry` and the cluster record.
 
 ### Task 11: Teardown, README and full run-through
 

@@ -7,7 +7,8 @@
 #   2. Connected side: an Akuity cluster record with State Replication and NO
 #      saas-fleet labels (the ApplicationSet never targets it); its manifests
 #      are saved to out/, the "installer download".
-#   3. Agent images pre-loaded into the node (they arrive with the installer).
+#   3. Agent images copied into the site registry (they arrive with the
+#      installer); the node pulls them through the mirror.
 #   4. The site goes air-gapped BEFORE the agent is applied: it never connects.
 #   5. Agent manifests, site-config.yaml, a generated argocd-secret and
 #      site-install.yaml (one root Application), applied inside the site.
@@ -25,7 +26,7 @@ echo "== Site registry ${REG} and containerd mirrors"
 docker inspect "${REG}" >/dev/null 2>&1 \
   || docker run -d --restart=always --name "${REG}" --network kind \
        -p "127.0.0.1:${AIRGAP_REGISTRY_HOST_PORT}:5000" registry:2 >/dev/null
-for up in docker.io quay.io ghcr.io gcr.io registry.k8s.io; do
+for up in docker.io quay.io ghcr.io gcr.io registry.k8s.io us-docker.pkg.dev; do
   server="https://${up}"; [[ "${up}" == docker.io ]] && server="https://registry-1.docker.io"
   docker exec "${NODE}" mkdir -p "/etc/containerd/certs.d/${up}"
   docker exec -i "${NODE}" tee "/etc/containerd/certs.d/${up}/hosts.toml" >/dev/null <<TOML
@@ -49,18 +50,17 @@ echo "== Connected side: cluster record (State Replication, no labels) and manif
 retry 3 akuity argocd cluster create "${S}" "${CD[@]}" --upsert --state-replication=true >/dev/null
 akuity argocd cluster get-agent-manifests "${CD[@]}" "${S}" > "${OUT}/agent-${S}.yaml"
 
-echo "== Pre-load the agent images into the node"
+echo "== Agent images into the site registry (they arrive with the installer)"
 mapfile -t images < <(
   { yq -N '(select(.kind=="Deployment" or .kind=="StatefulSet") | .spec.template.spec | ((.initContainers // []) + .containers) | .[].image)' "${OUT}/agent-${S}.yaml"
     yq -N '.. | select(has("image")) | .image' "${DIR}/airgap/netcheck.yaml"
   } | sort -u)
+PLAT="linux/$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')"
 for img in "${images[@]}"; do
-  docker image inspect "${img}" >/dev/null 2>&1 || docker pull -q "${img}" >/dev/null
-  # Not `kind load`: it imports every platform and fails on multi-arch images
-  # that only have this platform's layers locally.
-  plat="$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "${img}")"
-  docker save --platform "${plat}" "${img}" \
-    | docker exec -i "${NODE}" ctr -n k8s.io images import --platform "${plat}" --snapshotter=overlayfs - >/dev/null
+  # The mirror serves every upstream registry from the site registry's root:
+  # quay.io/akuity/agent -> sf-airgap-registry:5000/akuity/agent.
+  path="${img#*/}"
+  oras cp --platform "${PLAT}" "${img}" --to-plain-http "localhost:${AIRGAP_REGISTRY_HOST_PORT}/${path}" >/dev/null
 done
 echo "  ${#images[@]} images"
 

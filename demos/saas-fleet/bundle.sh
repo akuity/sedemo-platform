@@ -26,6 +26,7 @@ dep="$(yq -r '.dependencies[0].version' "${C}/Chart.yaml")"
 
 # Vendor saas-bootstrap and fold the release values into the chart's values
 # (the site has no Git, so everything travels inside the chart).
+mkdir -p "${C}/charts"
 helm pull "${CHART_PUSH_REPO}/saas-bootstrap" --version "${dep}" --plain-http -d "${C}/charts" >/dev/null
 yq eval-all '. as $f ireduce ({}; . * $f)' "${C}/release-values.yaml" "${C}/values.yaml" > "${W}/values.yaml"
 mv "${W}/values.yaml" "${C}/values.yaml"; rm "${C}/release-values.yaml"
