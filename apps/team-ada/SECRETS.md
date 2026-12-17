@@ -49,7 +49,7 @@ exist and ESO has completed a refresh cycle (up to `refreshInterval: 1h`).
 
 ## Kargo: dispatching akkoma-helm releases
 
-The `release` Stage runs `adamancini/akkoma-helm`'s `release.yml` through
+The `release-semver` Stage runs `adamancini/akkoma-helm`'s `release.yml` through
 `gha-dispatch-workflow` / `gha-wait-for-workflow`. Those steps use the Git
 repository credentials Kargo has for that repo, which come from the
 `team-ada-akkoma-helm-creds` `ExternalSecret` in
@@ -67,7 +67,7 @@ aws secretsmanager create-secret \
   --secret-string "{\"pat\":\"<token>\"}"
 ```
 
-Until it exists, promotions to `release` fail at the dispatch step with an
+Until it exists, promotions to `release-semver` fail at the dispatch step with an
 authentication error. Dev, staging and prod keep working without it, and
 releases can still be cut by hand with
 `gh workflow run release.yml -f sha=<commit> -f version=X.Y.Z` in

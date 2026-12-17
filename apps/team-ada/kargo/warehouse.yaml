@@ -2,8 +2,8 @@
 # Release and Promotion"):
 #
 #   akkoma-main     every commit on main: dev chart 0.0.0-main.<ts>.g<sha8>
-#                   pinning image main-<ts>-<sha8>.        -> dev -> release
-#   akkoma-release  chart releases X.Y.Z (cut by the `release` Stage) and the
+#                   pinning image main-<ts>-<sha8>.        -> dev -> release-semver
+#   akkoma-release  chart releases X.Y.Z (cut by the `release-semver` Stage) and the
 #                   Akkoma-version image (vX.Y.Z) each one pins.
 #                                                          -> staging -> prod
 #

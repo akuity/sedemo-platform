@@ -35,7 +35,7 @@ akkoma-release  →  staging (auto, Jira QA gate)   →  prod (manual, Jira VP g
 | Stage | Namespace | Auto-promote | Freight from |
 | ------- | ----------- | -------------- | -------------- |
 | `dev` | `team-ada-dev` | yes | `akkoma-main` |
-| `release` | none (deploys nothing) | no | `akkoma-main`, verified in `dev` |
+| `release-semver` | none (deploys nothing) | no | `akkoma-main`, verified in `dev` |
 | `staging` | `team-ada-staging` | yes (blocks until the Jira ticket reaches `UAT`) | `akkoma-release` |
 | `prod` | `team-ada-prod` | no | `akkoma-release`, via `staging` |
 | `pr-<N>` | `team-ada-pr-<N>` | yes | `akkoma-pr-<N>` (one per PR, see [PR previews](#pr-previews)) |
@@ -112,13 +112,13 @@ against the stage's public URL:
   this check.
 
 A Freight that fails it isn't verified in that stage, so it can't move on:
-dev → `release`, staging → prod. Chart lint, render and install tests run in
+dev → `release-semver`, staging → prod. Chart lint, render and install tests run in
 akkoma-helm's CI on every PR.
 
 ## Cutting a release
 
 1. In Kargo, promote the dev-verified Freight you want to release to
-   **`release`**.
+   **`release-semver`**.
 2. The promotion pauses on a **get-user-input** form asking for the release
    version (`X.Y.Z` or `vX.Y.Z`; the form rejects anything else). Open the
    promotion in the Kargo UI and submit it. Any signed-in user who can see the
@@ -137,7 +137,7 @@ akkoma-helm's CI on every PR.
    then opens the release's Jira ticket. Dev Freight keeps its generated
    alias.
 
-A promotion waiting on the form holds the `release` Stage like any other
+A promotion waiting on the form holds the `release-semver` Stage like any other
 waiting step; abort it to back out.
 
 Without Kargo, run the release by hand in akkoma-helm:
@@ -190,9 +190,9 @@ Platform's audit log and in the `team-ada` project's Events tab:
 
 | Stage | Event `type` | When | Attributed to |
 | ------- | -------------- | ------ | --------------- |
-| `release` | `release-requested` | the version form is submitted, before dispatch | whoever submitted the form |
-| `release` | `released` | `release.yml` succeeded | promotion's actor (requester in data) |
-| `release` | `release-failed` | any step failed | promotion's actor |
+| `release-semver` | `release-requested` | the version form is submitted, before dispatch | whoever submitted the form |
+| `release-semver` | `released` | `release.yml` succeeded | promotion's actor (requester in data) |
+| `release-semver` | `release-failed` | any step failed | promotion's actor |
 | `staging` | `approval-requested` | ticket and rendered diff are posted | promotion's actor |
 | `staging` | `approved` | ticket reached `UAT` | promotion's actor (Jira approver in message/data) |
 | `staging` | `deployed` | promote task finished | promotion's actor |
@@ -258,8 +258,8 @@ re-promote to get a fresh diff.
   pair the previous chart with the new image. Staging's first steps compare
   the chart's `appVersion` to the image tag and fail before opening a
   ticket; the matching Freight arrives on the next discovery.
-- **The `release` card's Akkoma link goes nowhere.** `stageLinks` applies to
-  every Stage, and `release` deploys nothing.
+- **The `release-semver` card's Akkoma link goes nowhere.** `stageLinks` applies to
+  every Stage, and `release-semver` deploys nothing.
 - **Re-promoting a release to staging reuses its ticket.** The ticket is only
   created when the Freight has no `jira-issue-key` yet, so aborting a waiting
   staging promotion and promoting again doesn't open a second one.
@@ -269,5 +269,5 @@ re-promote to get a fresh diff.
 See [`SECRETS.md`](./SECRETS.md) — `ExternalSecret`s pull the Postgres
 password and Phoenix secret-key-base/signing-salt/release-cookie from AWS
 Secrets Manager via the repo's existing `aws-secretsmanager`
-`ClusterSecretStore`. It also covers the GitHub PAT the `release` Stage uses
+`ClusterSecretStore`. It also covers the GitHub PAT the `release-semver` Stage uses
 to dispatch akkoma-helm's `release.yml` (`team-ada-akkoma-helm-creds`).
