@@ -5,7 +5,7 @@ kind: Deployment
 metadata:
   name: team-ada-staging-akkoma
   labels:
-    helm.sh/chart: akkoma-0.10.0
+    helm.sh/chart: akkoma-0.13.0
     app.kubernetes.io/name: akkoma
     app.kubernetes.io/instance: team-ada-staging
     app.kubernetes.io/version: "v3.20.3"
@@ -24,7 +24,7 @@ spec:
     metadata:
       annotations:
         # Force pod restart on config/secret changes
-        checksum/config: ee22964fd65c7117ee2b3d97e0be0359319cf7c7035651cf34cbbcbbad0e7709
+        checksum/config: 769ed38be39eac6e69ba74e9cbcd1132abc90f1c4d369834c2adbafd8fb07721
         checksum/secret: 01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b
       labels:
         app.kubernetes.io/name: akkoma
