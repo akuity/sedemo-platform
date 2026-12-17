@@ -1,10 +1,11 @@
 # Two lanes (see warehouse.yaml):
 #
-#   akkoma-main:     dev -> release
+#   akkoma-main:     dev -> release-semver
 #     dev      auto-promotes every commit on akkoma-helm main (dev chart +
 #              its image) and verifies it. No Jira ticket: that would be one
 #              per merge.
-#     release  manual. Cuts chart release X.Y.Z from the dev Freight's commit
+#     release-semver
+#              manual. Cuts chart release X.Y.Z from the dev Freight's commit
 #              by dispatching akkoma-helm's release.yml and waiting for it.
 #              The promotion asks for the version in a get-user-input form.
 #              Deploys nothing.
@@ -70,7 +71,7 @@ spec:
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:
-  name: release
+  name: release-semver
   namespace: team-ada
   annotations:
     argocd.argoproj.io/sync-wave: "2"
@@ -81,7 +82,7 @@ spec:
       kind: Warehouse
       name: akkoma-main
     # Freight must have passed dev verification (or been manually approved
-    # for release) to be released.
+    # for release-semver) to be released.
     sources:
       stages:
       - dev
@@ -294,7 +295,7 @@ spec:
             with image ${{ vars.imageTag }} -- it was discovered mid-release.
             Promote the newer Freight with the matching chart instead.
       # Name the release Freight after its chart version -- the SemVer entered
-      # in the release Stage's form -- so it's easy to identify through
+      # in the `release-semver` Stage's form -- so it's easy to identify through
       # staging and prod. After the guard: a mismatched Freight carries the
       # previous chart and would take that release's alias. Cosmetic, and
       # aliases are unique per project, so a collision mustn't block the

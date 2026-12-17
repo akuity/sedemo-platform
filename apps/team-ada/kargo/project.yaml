@@ -19,7 +19,7 @@ spec:
   - title: Akkoma
     description: The Akkoma instance running at this stage
     url: 'https://akkoma-{{ .stage.metadata.name }}.akpdemoapps.link/'
-  # `release` and `prod` are deliberately absent: both are manual.
+  # `release-semver` and `prod` are deliberately absent: both are manual.
   promotionPolicies:
   # Every commit on akkoma-helm main.
   - stageSelector:
