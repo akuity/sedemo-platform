@@ -73,7 +73,7 @@ spec:
             memory: 16Mi
       # Run database migrations before starting Akkoma
       - name: db-migrate
-        image: "ghcr.io/adamancini/akkoma:fix-helm-push-retry-20261217162928-54fb9479@sha256:4c20dd6896300272c3bf04e1c46ae2d508f1a180cb5c41e133d2861a4a4293bd"
+        image: "ghcr.io/adamancini/akkoma:fix-helm-push-retry-20261217171300-839f3894@sha256:4c20dd6896300272c3bf04e1c46ae2d508f1a180cb5c41e133d2861a4a4293bd"
         imagePullPolicy: IfNotPresent
         command:
         - sh
@@ -200,7 +200,7 @@ spec:
             drop:
             - ALL
           readOnlyRootFilesystem: true
-        image: "ghcr.io/adamancini/akkoma:fix-helm-push-retry-20261217162928-54fb9479@sha256:4c20dd6896300272c3bf04e1c46ae2d508f1a180cb5c41e133d2861a4a4293bd"
+        image: "ghcr.io/adamancini/akkoma:fix-helm-push-retry-20261217171300-839f3894@sha256:4c20dd6896300272c3bf04e1c46ae2d508f1a180cb5c41e133d2861a4a4293bd"
         imagePullPolicy: IfNotPresent
         ports:
         - name: http
