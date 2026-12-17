@@ -67,12 +67,6 @@ aws secretsmanager create-secret \
   --secret-string "{\"pat\":\"<token>\"}"
 ```
 
-The `akkoma-upstream` Stage uses the same credentials: `gha-dispatch-workflow`
-for `akkoma-upstream.yml`, and `git-open-pr` for bump PRs, which needs the
-**Pull requests: Read and write** permission described under
-[PR previews](#kargo-commenting-on-pr-previews). Its branch check reads the
-generic `team-ada-akkoma-helm-pr-token` copy of the same PAT.
-
 Until it exists, promotions to `release-semver` fail at the dispatch step with an
 authentication error. Dev, staging and prod keep working without it, and
 releases can still be cut by hand with
