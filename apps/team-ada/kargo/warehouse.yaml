@@ -1,4 +1,4 @@
-# Two deploy lanes, fed by adamancini/akkoma-helm's CI (see its CLAUDE.md, "Build,
+# Two lanes, fed by adamancini/akkoma-helm's CI (see its CLAUDE.md, "Build,
 # Release and Promotion"):
 #
 #   akkoma-main     every commit on main: dev chart 0.0.0-main.<ts>.g<sha8>
@@ -6,9 +6,6 @@
 #   akkoma-release  chart releases X.Y.Z (cut by the `release-semver` Stage) and the
 #                   Akkoma-version image (vX.Y.Z) each one pins.
 #                                                          -> staging -> prod
-#
-# A third Warehouse, akkoma-upstream (at the end), watches upstream Akkoma
-# release tags and feeds nothing but bump PRs back into akkoma-helm.
 #
 # Freight never changes Warehouse, so a release is a *new* Freight in
 # akkoma-release, not the dev Freight moving on.
@@ -68,28 +65,3 @@ spec:
       constraint: '>=3.0.0'
       allowTagsRegexes:
       - '^v[0-9]+\.[0-9]+\.[0-9]+$'
----
-# Upstream Akkoma releases: AkkomaGang/akkoma's vX.Y.Z tags. Freight here is
-# an upstream tag and its commit; nothing deploys it. The akkoma-upstream
-# Stage turns a newer tag into a bump PR on akkoma-helm, which then enters
-# akkoma-main like any other commit.
-# yaml-language-server: $schema=https://raw.githubusercontent.com/akuity/kargo/refs/heads/main/ui/src/gen/schema/warehouses.kargo.akuity.io_v1alpha1.json
-apiVersion: kargo.akuity.io/v1alpha1
-kind: Warehouse
-metadata:
-  name: akkoma-upstream
-  namespace: team-ada
-  annotations:
-    argocd.argoproj.io/sync-wave: "2"
-spec:
-  # Upstream releases are rare and akkoma.dev sends no webhooks here.
-  interval: 1h0m0s
-  subscriptions:
-  - git:
-      repoURL: https://akkoma.dev/AkkomaGang/akkoma.git
-      commitSelectionStrategy: SemVer
-      # Older tags would only ever be no-ops for akkoma-helm.
-      semverConstraint: '>=3.20.0'
-      allowTagsRegexes:
-      - '^v[0-9]+\.[0-9]+\.[0-9]+$'
-      discoveryLimit: 5
