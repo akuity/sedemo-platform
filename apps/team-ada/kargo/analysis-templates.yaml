@@ -62,7 +62,10 @@ spec:
         jsonPath: '{$.software.name}'
   # It runs the Akkoma version this Freight's image claims. nodeinfo reports
   # e.g. 3.20.0-v3-20-0 for image v3.20.0; match the version exactly or
-  # followed by '-', so 3.20.1 doesn't accept 3.20.10.
+  # followed by '-', so 3.20.1 doesn't accept 3.20.10. Upstream's tag builds
+  # can report an older mix.exs version with the tag as suffix (v3.20.3
+  # reports 3.20.1-v3-20-3), so also accept a '-vX-Y-Z' suffix, as the
+  # akkoma-helm Dockerfile does.
   - name: nodeinfo-version
     initialDelay: 10s
     count: 3
@@ -72,7 +75,8 @@ spec:
     successCondition: >-
       '{{ args.akkoma-version }}' == 'any' ||
       result == '{{ args.akkoma-version }}' ||
-      result startsWith '{{ args.akkoma-version }}-'
+      result startsWith '{{ args.akkoma-version }}-' ||
+      result endsWith ('-v' + replace('{{ args.akkoma-version }}', '.', '-'))
     provider:
       web:
         url: https://{{ args.domain }}/nodeinfo/2.0.json
