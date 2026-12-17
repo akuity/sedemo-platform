@@ -91,8 +91,9 @@ Operating notes:
   pressure. This is a demo app; don't use any stage for load.
 - **First deploy**: the `team-ada-pr-<N>` Application reports a comparison
   error until the Stage's first promotion creates its rendered branch. That
-  needs the PR's image (CI takes a few minutes) and the next Warehouse
-  discovery (every 5 minutes).
+  needs the PR's image (CI takes a few minutes) and a Warehouse discovery.
+  akkoma-helm's webhook triggers one as soon as the image is pushed; without
+  it, discovery runs every 5 minutes.
 - **Rendered branches and namespaces are not deleted** on PR close. Argo CD
   never deletes a namespace it made with `CreateNamespace`. Delete stale
   `rendered/team-ada/pr-*` branches and empty `team-ada-pr-*` namespaces

@@ -24,9 +24,12 @@
 #              comments.
 #
 # CHANGE workflow: Open -> UAT -> Approved, with Declined from anywhere.
-# `Approved` is a global transition, so a ticket approved straight from Open
-# never reaches UAT and the staging promotion keeps waiting -- move tickets
-# through UAT first.
+# `Approved` is a global transition, so a ticket can skip UAT. Staging
+# checks the status before it waits and deploys straight away if the ticket
+# is already Approved. waitForStatus can only match one status, though, so a
+# ticket approved straight from Open *while* staging is waiting still never
+# matches: re-promote the Freight to staging (the new promotion sees
+# Approved and goes through), or move the ticket back to UAT.
 #
 # Kargo gates on the ticket's status, not on who set it -- the Jira workflow's
 # transition permissions decide who may approve.
@@ -248,6 +251,10 @@ spec:
         value: https://eddiewebb.atlassian.net
       - name: approvedStatus
         value: UAT
+      # Prod's gate status. A ticket already here is past UAT, so staging
+      # deploys without waiting (see the qa-status step).
+      - name: releaseApprovedStatus
+        value: Approved
       - name: chartVersion
         value: ${{ chartFrom("oci://ghcr.io/adamancini/charts/akkoma").Version }}
       - name: imageTag
@@ -448,8 +455,31 @@ spec:
             jiraIssue: ${{ outputs['create-release-ticket']?.key ?? freightMetadata(ctx.targetFreight.name)['jira-issue-key'] }}
             renderedCommit: ${{ quote(outputs.render.head) }}
             renderedDiff: ${{ outputs.diff.url }}
+      # waitForStatus matches one status exactly, so a ticket that's already
+      # past UAT (Approved: moved straight from Open, or approved while an
+      # earlier promotion of this Freight was failing) would never match and
+      # the promotion would wait forever. Read the status first and skip the
+      # wait in that case. This step's output is the issue itself.
+      - uses: jira
+        as: qa-status
+        retry:
+          errorThreshold: 5
+        config:
+          credentials:
+            sharedSecretName: jira-access-secret
+          searchIssue:
+            jql: key = ${{ outputs['create-release-ticket']?.key ?? freightMetadata(ctx.targetFreight.name)['jira-issue-key'] }}
+            fields:
+            - status
+      # errorThreshold: a Jira error ends this step only after 20 in a row.
+      # With the default of 1, a single failed poll (Atlassian 5xx, a reset
+      # connection) has killed multi-day waits. Polls that just find another
+      # status aren't errors and don't count.
       - uses: jira
         as: wait-for-qa-approval
+        if: ${{ outputs['qa-status'].fields.status.name != vars.releaseApprovedStatus }}
+        retry:
+          errorThreshold: 20
         config:
           credentials:
             sharedSecretName: jira-access-secret
@@ -463,8 +493,12 @@ spec:
         vars:
         - name: issueKey
           value: ${{ outputs['create-release-ticket']?.key ?? freightMetadata(ctx.targetFreight.name)['jira-issue-key'] }}
+        # The status that let this promotion through, so the audit finds the
+        # right transition in the ticket's changelog.
         - name: approvedStatus
-          value: ${{ vars.approvedStatus }}
+          value: >-
+            ${{ outputs['qa-status'].fields.status.name == vars.releaseApprovedStatus
+            ? vars.releaseApprovedStatus : vars.approvedStatus }}
         - name: approver
           value: QA
       - task:
@@ -688,6 +722,9 @@ spec:
             releaseNotes: ${{ outputs.release.url }}
       - uses: jira
         as: wait-for-vp-approval
+        # See staging's wait-for-qa-approval.
+        retry:
+          errorThreshold: 20
         config:
           credentials:
             sharedSecretName: jira-access-secret
