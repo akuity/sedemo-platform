@@ -13,8 +13,9 @@ SF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_URL="https://github.com/akuity/sedemo-platform"
 : "${GIT_BRANCH:=feature/saas-fleet}"
 # Chart registry: a registry:2 container on the kind network, standing in for
-# a cloud registry (ECR). Each cluster's Akuity agent renders manifests in-cluster, so
-# Argo CD reaches it by container name; the laptop pushes through the host port.
+# a cloud registry (ECR). Each cluster's Akuity agent renders manifests
+# in-cluster, so Argo CD reaches it by container name; the laptop pushes
+# through the host port.
 REGISTRY_NAME="sf-registry"
 REGISTRY_HOST_PORT=5001
 CHART_REPO="oci://${REGISTRY_NAME}:5000/saas-fleet"            # what clusters use

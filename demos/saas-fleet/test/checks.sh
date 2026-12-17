@@ -30,3 +30,37 @@ tier_version() {
   yq -r '.dependencies[] | select(.name == "saas-bootstrap") | .version' \
     "${SF_DIR:?source lib.sh first}/tiers/$1/Chart.yaml"
 }
+
+# Kargo Freight history entries hold items keyed by origin
+# ("Warehouse/bootstrap"), not a flat list.
+# stage_json <stage>: the Stage as JSON.
+stage_json() { kargo get stage "$1" --project "${PROJECT:-saas-fleet}" -o json 2>/dev/null; }
+# stage_now <stage>: "<chart version> <verification phase> <freight name>" of the current Freight.
+stage_now() {
+  stage_json "$1" | jq -r '.status.freightHistory[0] as $h
+    | ($h.items | to_entries[0].value) as $f
+    | "\([$f.charts[]?.version][0] // "-") \($h.verificationHistory[0].phase // "-") \($f.name // "-")"'
+}
+# wait_stage <stage> <version> <phase> <timeout s>: wait until the Stage's
+# current Freight is <version> with verification <phase> ("-" = any).
+wait_stage() {
+  local s="$1" v="$2" ph="$3" t="$4" now i=0
+  while (( i < t )); do
+    now="$(stage_now "${s}")"
+    read -r nv np _ <<<"${now}"
+    [[ "${nv}" == "${v}" && ( "${ph}" == - || "${np}" == "${ph}" ) ]] && return 0
+    sleep 5; i=$((i + 5))
+  done
+  echo "  ${s}: wanted ${v} ${ph}, have ${now} after ${t}s" >&2; return 1
+}
+# next_minor: the next unused x.Y.0 in the chart registry.
+next_minor() {
+  curl -s "http://localhost:${REGISTRY_HOST_PORT:-5001}/v2/saas-fleet/saas-bootstrap/tags/list" \
+    | jq -r '.tags[]' | sort -V | tail -1 | awk -F. '{print $1 "." $2 + 1 ".0"}'
+}
+# history_phase <stage> <version>: latest verification phase recorded for
+# <version> anywhere in the Stage's Freight history ("-" if never there).
+history_phase() {
+  stage_json "$1" | jq -r --arg v "$2" '[.status.freightHistory[]
+    | select([.items[]?.charts[]?.version] | index($v)) | .verificationHistory[0].phase // "-"][0] // "-"'
+}
