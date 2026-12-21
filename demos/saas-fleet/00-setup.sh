@@ -9,14 +9,26 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 source "${DIR}/lib.sh"
 require_kargo_demo
 
-echo "== Chart registry (${REGISTRY_NAME}) and the first release"
+echo "== Chart registry (${REGISTRY_NAME}) and the pinned releases"
+# The registry joins the kind docker network, which the first kind cluster
+# creates: bring up the shard host first (register_cluster below keeps it).
+grep -qx "${SHARD_CLUSTER}" <<<"$(kind get clusters 2>/dev/null)" \
+  || kind create cluster --name "${SHARD_CLUSTER}" --wait 120s
 docker inspect "${REGISTRY_NAME}" >/dev/null 2>&1 \
   || docker run -d --restart=always --name "${REGISTRY_NAME}" --network kind \
        -e REGISTRY_STORAGE_DELETE_ENABLED=true \
        -p "127.0.0.1:${REGISTRY_HOST_PORT}:5000" registry:2 >/dev/null
 for _ in $(seq 1 20); do curl -sf -o /dev/null "http://localhost:${REGISTRY_HOST_PORT}/v2/" && break; sleep 1; done
 tags="$(curl -s "http://localhost:${REGISTRY_HOST_PORT}/v2/saas-fleet/saas-bootstrap/tags/list" | jq -r '.tags[]?' || true)"
-grep -qx 0.1.0 <<<"${tags}" || "${DIR}/release.sh" 0.1.0
+# Every version Git pins must exist, or those apps fail to render. A fresh
+# registry (first run, or teardown --registry) gets each pinned version
+# republished as a good release.
+pins="$(for f in "${DIR}"/tiers/*/Chart.yaml "${DIR}/airgap/hooli/Chart.yaml"; do
+  yq '.dependencies[0].version' "${f}"; done | sort -uV)"
+[[ -n "${pins}" ]] || { echo "  no pinned versions found in tiers/" >&2; exit 1; }
+for v in ${pins}; do
+  if grep -qx "${v}" <<<"${tags}"; then echo "  ${v} present"; else "${DIR}/release.sh" "${v}"; fi
+done
 
 echo "== Clusters (shard host first)"
 for name in sf-internal-1 sf-mt-shared-1 sf-st-acme sf-byoc-globex; do
@@ -48,11 +60,9 @@ for _ in $(seq 1 30); do
   [[ "$(kargo get project "${PROJECT}" -o json 2>/dev/null | jq -r '.status.conditions[]? | select(.type=="Ready") | .status')" == True ]] && break
   sleep 2
 done
-for f in "${DIR}"/manifests/kargo-*.yaml; do
-  [[ "${f}" == */kargo-project.yaml ]] && continue
-  retry 3 kargo apply -f "${f}" >/dev/null
-done
 
+# Before the Stages: a Stage's first auto-promotion runs verification, which
+# needs this token.
 echo "== Verification token (Kargo generic credentials saas-fleet-argocd-verify)"
 # Kargo copies a verification Job's secrets from the project namespace into the
 # shard (with a random name suffix), so the token lives in the Kargo project.
@@ -68,5 +78,11 @@ else
     --set token="${tok}" >/dev/null
   unset tok; echo "  created"
 fi
+
+echo "== Kargo: Warehouse, verification template, Stages"
+for f in "${DIR}"/manifests/kargo-*.yaml; do
+  [[ "${f}" == */kargo-project.yaml ]] && continue
+  retry 3 kargo apply -f "${f}" >/dev/null
+done
 
 echo; echo "Setup done. Apps take about a minute to go Synced/Healthy: ./state.sh"

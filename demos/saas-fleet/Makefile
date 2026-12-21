@@ -45,4 +45,4 @@ import:
 	./import.sh "out/bundle-$(VERSION).tar"
 
 check-syntax:
-	bash -n lib.sh test/checks.sh test/airgap-checks.sh $(wildcard *.sh)
+	@for f in lib.sh test/checks.sh test/airgap-checks.sh test/run-through.sh $(wildcard *.sh); do bash -n "$$f" || exit 1; done; echo "syntax OK"

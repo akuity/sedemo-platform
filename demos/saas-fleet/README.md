@@ -79,7 +79,7 @@ others).
 
 | Command | Does |
 |---|---|
-| `make release VERSION=0.8.0` | package and push a good `saas-bootstrap` (colour by minor version: 1 blue, 2 green, 3 yellow, 4 purple, 5 orange, else blue) |
+| `make release VERSION=0.8.0` | package and push a good `saas-bootstrap` (colour cycles with the minor version: blue, green, yellow, purple, orange by minor mod 5; refuses a version already published unless `FORCE=1`) |
 | `make release-bad VERSION=0.8.1` | api readiness can never pass: `tier-healthy` fails |
 | `make release-errors VERSION=0.8.1` | api Ready but about 85% of `/color` requests fail: only `error-rate` catches it |
 | `make resume STAGE=internal` | lift the hold a rollback leaves: waits until Kargo has the newest chart in the registry, then promotes exactly that |

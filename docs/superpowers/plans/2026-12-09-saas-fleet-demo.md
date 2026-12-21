@@ -84,9 +84,11 @@ demos/saas-fleet/
 - Produces in `lib.sh`: `CD` and `KG` arrays (`--organization-name demo --instance-name ...`), `ARGOCD_CONTEXT=argo.akpdemoapps.link`, `kctx <cluster>`, `retry <n> <cmd...>`, `wait_healthy <label> <cmd...>` (copied from edge-offline), `TIERS=(internal multi-tenant single-tenant byoc-egress)`, `GIT_BRANCH=feature/saas-fleet`, `CHART_REPO=oci://ghcr.io/akuity/saas-fleet`.
 - Produces in `test/checks.sh`: `assert_eq <desc> <expected> <actual>`, `app_field <app> <jq-path>` (via `argocd app get -o json`), `tier_version <tier>` (reads `tiers/<tier>/Chart.yaml` dependency version with `yq`), each printing `PASS`/`FAIL` and returning non-zero on FAIL.
 
-- [ ] **Step 1:** Copy the edge-offline helpers into `lib.sh` with the settings above; add `checks.sh` functions with those signatures.
-- [ ] **Step 2:** Verify: `bash -n demos/saas-fleet/*.sh demos/saas-fleet/test/*.sh` exits 0; `bash -c 'source demos/saas-fleet/test/checks.sh; assert_eq x 1 2'` prints `FAIL` and exits 1.
-- [ ] **Step 3:** Commit `saas-fleet: scaffold helpers`.
+- [x] **Step 1:** Copy the edge-offline helpers into `lib.sh` with the settings above; add `checks.sh` functions with those signatures.
+- [x] **Step 2:** Verify: `bash -n demos/saas-fleet/*.sh demos/saas-fleet/test/*.sh` exits 0; `bash -c 'source demos/saas-fleet/test/checks.sh; assert_eq x 1 2'` prints `FAIL` and exits 1.
+- [x] **Step 3:** Commit `saas-fleet: scaffold helpers`.
+
+**Result (2026-12-09):** done in `3686baea` (with this plan).
 
 ### Task 1 (Day 1 spike): cluster labels reach the clusters generator
 
@@ -97,12 +99,14 @@ demos/saas-fleet/
 - Produces: cluster registration sequence used by Tasks 5 and 8: `akuity argocd cluster create <name> "${CD[@]}" --upsert` -> install agent -> `wait_healthy` -> `akuity argocd cluster create <name> "${CD[@]}" --upsert --label saas-fleet/tier=<t> --label saas-fleet/tenant=<n> --label saas-fleet/region=local`.
 - Produces: generated Application name `saas-fleet-{{.name}}`, Application labels `saas-fleet/tier: '{{index .metadata.labels "saas-fleet/tier"}}'` and `saas-fleet/tenant`.
 
-- [ ] **Step 1: Failing check.** Create `sf-internal-1` (kind), register without labels, install agent, wait healthy. Apply `appproject.yaml` and `applicationset.yaml` (goTemplate true, `goTemplateOptions: [missingkey=error]`, selector `matchExpressions: [{key: saas-fleet/tier, operator: In, values: [internal, multi-tenant, single-tenant, byoc-egress]}]`). Run `argocd --argocd-context argo.akpdemoapps.link appset generate demos/saas-fleet/manifests/applicationset.yaml -o json | jq length`. Expected: `0`.
-- [ ] **Step 2:** Add the labels with the second `--upsert` call.
-- [ ] **Step 3: Passing check.** Same command, expected `1`, and the generated app has label `saas-fleet/tier=internal`. Record how long the label takes to appear (note for README).
-- [ ] **Step 4:** If labels do not reach the generator: stop and report to Ada; fallback is annotations or a per-cluster `envs/` git files generator (spec approach B).
-- [ ] **Step 5: Self-hosted shard.** `akuity kargo agent create sf-hub "${KG[@]}" --upsert --self-hosted=true --akuity-argocd-name se-demo-iac --label saas-fleet=true`, apply its manifests to `kind-sf-internal-1`, `wait_healthy "kargo agent sf-hub" akuity kargo agent get "${KG[@]}" sf-hub`. Check: `kargo` UI or `akuity kargo agent get` shows `sf-hub` healthy.
-- [ ] **Step 6:** Commit `saas-fleet: spike labels into clusters generator, sf-hub shard`.
+- [x] **Step 1: Failing check.** Create `sf-internal-1` (kind), register without labels, install agent, wait healthy. Apply `appproject.yaml` and `applicationset.yaml` (goTemplate true, `goTemplateOptions: [missingkey=error]`, selector `matchExpressions: [{key: saas-fleet/tier, operator: In, values: [internal, multi-tenant, single-tenant, byoc-egress]}]`). Run `argocd --argocd-context argo.akpdemoapps.link appset generate demos/saas-fleet/manifests/applicationset.yaml -o json | jq length`. Expected: `0`.
+- [x] **Step 2:** Add the labels with the second `--upsert` call.
+- [x] **Step 3: Passing check.** Same command, expected `1`, and the generated app has label `saas-fleet/tier=internal`. Record how long the label takes to appear (note for README).
+- [x] **Step 4:** If labels do not reach the generator: stop and report to Ada; fallback is annotations or a per-cluster `envs/` git files generator (spec approach B).
+- [x] **Step 5: Self-hosted shard.** `akuity kargo agent create sf-hub "${KG[@]}" --upsert --self-hosted=true --akuity-argocd-name se-demo-iac --label saas-fleet=true`, apply its manifests to `kind-sf-internal-1`, `wait_healthy "kargo agent sf-hub" akuity kargo agent get "${KG[@]}" sf-hub`. Check: `kargo` UI or `akuity kargo agent get` shows `sf-hub` healthy.
+- [x] **Step 6:** Commit `saas-fleet: spike labels into clusters generator, sf-hub shard`.
+
+**Result (2026-12-09):** passed; labels set by the second `--upsert` reach the clusters generator, and `sf-hub` is healthy. Commit `544a3153`. Every later task registers clusters this way.
 
 ### Task 2 (Day 1 spike): Helm dependency on the OCI bootstrap chart renders
 
@@ -113,11 +117,13 @@ demos/saas-fleet/
 - Produces: `release.sh <version> [--bad]`: sets `version` in `charts/saas-bootstrap/Chart.yaml` (and child charts in Task 4), `helm package`, `helm push` to `$CHART_REPO`; prints the pushed digest.
 - Produces: wrapper chart `tiers/<tier>/Chart.yaml` with `dependencies: [{name: saas-bootstrap, version: <x>, repository: oci://ghcr.io/akuity/saas-fleet}]`.
 
-- [ ] **Step 1: Failing check.** `argocd repo list -o json | jq -r '.[].repo' | rg ghcr.io` shows whether ghcr credentials with OCI enabled exist. With no tier chart pushed, `argocd app get saas-fleet-sf-internal-1 -o json | jq -r .status.health.status` is not `Healthy` (ComparisonError or Missing).
-- [ ] **Step 2:** `helm registry login ghcr.io` with `gh auth token`, then `./release.sh 0.0.1`. Commit and push `tiers/internal` pinning `0.0.1`.
-- [ ] **Step 3: Passing check.** `argocd app wait saas-fleet-sf-internal-1 --sync --health --timeout 180` exits 0, and the ConfigMap exists on `kind-sf-internal-1`.
-- [ ] **Step 4:** If the repo-server cannot pull the dependency: add Argo CD repo credentials for `ghcr.io/akuity/saas-fleet` with `enableOCI` and `type: helm` (Kargo shared `gh-image-creds` covers the Warehouse). If that is not possible by midday, stop and report.
-- [ ] **Step 5:** Commit `saas-fleet: spike OCI dependency render`.
+- [x] **Step 1: Failing check.** `argocd repo list -o json | jq -r '.[].repo' | rg ghcr.io` shows whether ghcr credentials with OCI enabled exist. With no tier chart pushed, `argocd app get saas-fleet-sf-internal-1 -o json | jq -r .status.health.status` is not `Healthy` (ComparisonError or Missing).
+- [x] **Step 2:** `helm registry login ghcr.io` with `gh auth token`, then `./release.sh 0.0.1`. Commit and push `tiers/internal` pinning `0.0.1`.
+- [x] **Step 3: Passing check.** `argocd app wait saas-fleet-sf-internal-1 --sync --health --timeout 180` exits 0, and the ConfigMap exists on `kind-sf-internal-1`.
+- [x] **Step 4:** If the repo-server cannot pull the dependency: add Argo CD repo credentials for `ghcr.io/akuity/saas-fleet` with `enableOCI` and `type: helm` (Kargo shared `gh-image-creds` covers the Warehouse). If that is not possible by midday, stop and report.
+- [x] **Step 5:** Commit `saas-fleet: spike OCI dependency render`.
+
+**Result (2026-12-09):** passed, with a deviation: charts live in the local plain-HTTP `sf-registry` (Ada: "use the local OCI registry"), not ghcr, so Steps 2 and 4 (ghcr login and credentials) did not apply. Commit `dc010159`; internal synced 0.0.1.
 
 ### Task 3 (Day 1 spike): the tier verification Job
 
@@ -206,7 +212,7 @@ Gotcha: on a self-hosted shard, Kargo copies the verification Job's `secretKeyRe
 
 - [x] **Step 1: Failing check.** `make release-bad VERSION=0.3.0`; within 5 minutes: internal Stage verification Failed, internal back at `0.2.0` via an automatic rollback promotion, multi-tenant never promoted `0.3.0` (`kargo get promotions --project saas-fleet --stage multi-tenant -o json` has no 0.3.0 Freight).
 - [x] **Step 2:** Tune `progressDeadlineSeconds`, verification timeout and autoRollback until Step 1 passes three runs in a row.
-- [ ] **Step 3:** If it cannot pass reliably by end of Day 4, keep `make rollback` as the on-screen path and note it in the README (spec fallback).
+- [x] **Step 3 (not needed):** If it cannot pass reliably by end of Day 4, keep `make rollback` as the on-screen path and note it in the README (spec fallback).
 - [x] **Step 4:** Commit `saas-fleet: bad release and rollback`.
 
 **Result (2026-12-10):** Passed three runs in a row with no tuning (`progressDeadlineSeconds: 30`, verification timeout 180 s, `autoRollback: {}`).
@@ -343,11 +349,20 @@ Revised 2026-12-10 after the edge-offline air-gapped first-boot test (branch `fe
 - Rebuild with `00-setup.sh`: about 15 min (agents dominate), then the new Kargo project took 0.7.0 through the three auto tiers in about 2 min.
 - `test/run-through.sh` (new): first run 1141 s with two real defects, both fixed: the Warehouse took 3 min 15 s to list each release (`release.sh` now refreshes it), and `resume.sh` re-promoted the bad release because the refresh is asynchronous (now waits for the newest chart and promotes it by name). Second run 705 s; the air-gapped site needed 5.5 min to notice the bundle passively (poll plus repo-server revision cache), so `import.sh` now hard-refreshes the root Application. Third run **654 s, all PASS**: good 103 s, bad and rollback 108 s, fix and resume 115 s, new env 225 s, byoc-egress 66 s, air-gapped 37 s (live 10 s after import).
 - Deviation: the checklist says "every environment on one version, no holds" instead of "baseline 0.2.0": versions only go up.
-- Customer names removed from comments and this plan; earlier commits' diffs still contain them (squash merge keeps them off main).
+- Customer names removed from comments and this plan, and from the branch history (rewritten 2026-12-17).
 - Edge-offline sites `edge-commissioned` and `edge-airgap` torn down (Ada, 2026-12-17); `airgap-test` AppProject left (RBAC).
 
 ### Task 12: Close out
 
-- [ ] **Step 1:** Run `pr-review-toolkit:code-reviewer` (or the superpowers code reviewer) on the branch, then `devops-toolkit:claudemd-compliance-checker`.
-- [ ] **Step 2:** Update the vault design and project notes (design deltas, timings, status, next).
+- [x] **Step 1:** Run a code review on the branch, then a compliance check against the repo and team conventions.
+- [x] **Step 2:** Update the vault design and project notes (design deltas, timings, status, next).
+
+**Result (2026-12-21):** compliance check PASS (no customer names in tree, diffs or messages; trailers; no secrets; Makefile variables after targets). Code review: shellcheck clean; fixed
+- `release.sh` refuses a version already in the registry (`FORCE=1` overrides): an overwritten tag changes running tiers without new Freight, so nothing verifies or rolls back.
+- Colours cycle with the minor version: 0.6.x and up were all blue, so 0.11.x would have looked the same as the running 0.10.2. Now 0.11.x is green.
+- `site_outage airgap` re-applies without a gap (new chain hooked in before the old one is removed). Verified on sf-airgap-hooli: 120 samples during two re-applies, never without a hook; offline checks pass.
+- `00-setup.sh`: creates the shard host cluster before the registry (the kind network must exist), republishes any version Git pins that the registry lacks (after `teardown --registry`), and creates the verify token before the Stages.
+- `bundle.sh` and `airgap-setup.sh` fail when the image list is empty or its producer fails; `99-teardown.sh` treats only NotFound as "project gone"; `resume.sh` reports an unreachable registry and picks the newest matching Freight; `new-env.sh` shows kind errors; `make check-syntax` checks every script.
+- Not changed: `new-env.sh` does not refuse an existing fleet name; the site's `>=0.0.0` always takes the newest chart (an older bundle does not roll the site back; by design).
+- Still to run with fresh logins: `test/run-through.sh` (the setup, bundle, resume and teardown changes need live Kargo and Argo CD).
 - [ ] **Step 3:** Ask Ada whether to open a PR now or keep the branch until after Jan 7.

@@ -13,15 +13,28 @@ source "${DIR}/lib.sh"
 
 version="${1:?usage: release.sh <version> [--bad|--errors]}"
 bad="${2:-}"
-work="$(mktemp -d)"; trap 'rm -rf "${work}"' EXIT
 
+# OCI tags can be overwritten. Re-pushing a version a tier already runs would
+# swap its content without Kargo seeing new Freight (nothing verified, nothing
+# rolled back), so refuse unless FORCE=1.
+existing="$(curl -sf "http://localhost:${REGISTRY_HOST_PORT}/v2/saas-fleet/saas-bootstrap/tags/list" \
+  | jq -r '.tags[]?' || true)"
+if grep -qx "${version}" <<<"${existing}" && [[ "${FORCE:-}" != 1 ]]; then
+  echo "saas-bootstrap ${version} is already published; pick the next version" >&2
+  echo "(newest: $(sort -V <<<"${existing}" | tail -1)), or FORCE=1 to overwrite." >&2
+  exit 1
+fi
+
+work="$(mktemp -d)"; trap 'rm -rf "${work}"' EXIT
 cp -R "${DIR}/charts/." "${work}/"
 yq -i ".version = \"${version}\"" "${work}/saas-bootstrap/Chart.yaml"
-# The release picks the image, so each version looks different on screen:
-# 0.1.x blue, 0.2.x green, 0.3.x yellow, 0.4.x purple, 0.5.x orange
-# (rollouts-demo tags).
+# The release picks the image (rollouts-demo tags), so each minor version
+# looks different on screen from the one before it: the colour cycles with
+# the minor version (0.11.x green, 0.12.x yellow, 0.13.x purple, 0.14.x
+# orange, 0.15.x blue, ...). Patch releases (the bad one and its fix) keep it.
 minor="$(cut -d. -f2 <<<"${version}")"
-case "${minor}" in 1) color=blue ;; 2) color=green ;; 3) color=yellow ;; 4) color=purple ;; 5) color=orange ;; *) color=blue ;; esac
+colors=(blue green yellow purple orange)
+color="${colors[$((minor % 5))]}"
 for s in api worker web; do
   yq -i ".${s}.image.tag = \"${color}\"" "${work}/saas-bootstrap/values.yaml"
 done

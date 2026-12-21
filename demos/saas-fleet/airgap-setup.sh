@@ -51,10 +51,13 @@ retry 3 akuity argocd cluster create "${S}" "${CD[@]}" --upsert --state-replicat
 akuity argocd cluster get-agent-manifests "${CD[@]}" "${S}" > "${OUT}/agent-${S}.yaml"
 
 echo "== Agent images into the site registry (they arrive with the installer)"
-mapfile -t images < <(
-  { yq -N '(select(.kind=="Deployment" or .kind=="StatefulSet") | .spec.template.spec | ((.initContainers // []) + .containers) | .[].image)' "${OUT}/agent-${S}.yaml"
+# Listed into a variable first so a yq failure stops the script instead of
+# leaving the site without agent images (seen only as ImagePullBackOff).
+list="$( { yq -N '(select(.kind=="Deployment" or .kind=="StatefulSet") | .spec.template.spec | ((.initContainers // []) + .containers) | .[].image)' "${OUT}/agent-${S}.yaml"
     yq -N '.. | select(has("image")) | .image' "${DIR}/airgap/netcheck.yaml"
-  } | sort -u)
+  } | sort -u)"
+mapfile -t images <<<"${list}"
+(( ${#images[@]} > 1 )) || { echo "no agent images found in ${OUT}/agent-${S}.yaml" >&2; exit 1; }
 PLAT="linux/$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')"
 for img in "${images[@]}"; do
   # The mirror serves every upstream registry from the site registry's root:

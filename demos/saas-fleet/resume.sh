@@ -16,12 +16,13 @@ held="$(kargo get stage "${stage}" --project "${PROJECT}" -o json \
   | jq -r '.status.effectiveAutoPromotionHolds // {} | length')"
 [[ "${held}" != "0" ]] || echo "  ${stage}: no auto-promotion hold (promoting anyway)"
 newest="$(curl -s "http://localhost:${REGISTRY_HOST_PORT}/v2/saas-fleet/saas-bootstrap/tags/list" \
-  | jq -r '.tags[]' | sort -V | tail -1)"
+  | jq -r '.tags[]?' | sort -V | tail -1 || true)"
+[[ -n "${newest}" ]] || { echo "cannot list saas-bootstrap versions in ${REGISTRY_NAME} (is it running?)" >&2; exit 1; }
 kargo refresh warehouse bootstrap --project "${PROJECT}" >/dev/null
 freight=""
 for _ in $(seq 1 36); do   # 3 min
   freight="$(kargo get freight --project "${PROJECT}" -o json 2>/dev/null | jq -r --arg v "${newest}" \
-    '[.. | objects | select(.kind == "Freight") | select([.charts[]?.version] | index($v))][0].metadata.name // empty')"
+    '[.. | objects | select(.kind == "Freight") | select([.charts[]?.version] | index($v))] | sort_by(.metadata.creationTimestamp) | last | .metadata.name // empty')"
   [[ -n "${freight}" ]] && break; sleep 5
 done
 [[ -n "${freight}" ]] || { echo "Kargo has not discovered saas-bootstrap ${newest} after 3 min" >&2; exit 1; }

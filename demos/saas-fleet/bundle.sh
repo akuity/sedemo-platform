@@ -40,9 +40,13 @@ add() {  # add <source ref> <dest repo:tag> [oras cp flags...]
   oras cp "$@" "${src}" --to-oci-layout "${L}:item${n}" >/dev/null
   echo "item${n} ${dst}" >> "${W}/bundle/index.txt"
 }
+# Listed first so a helm or yq failure stops the script (a process
+# substitution would hide it and ship a bundle without images).
+imgs="$(helm template saas "${TGZ}" | yq -N '.. | select(has("image")) | .image' | sort -u)"
+[[ -n "${imgs}" ]] || { echo "no images found in saas-airgap-hooli ${V}" >&2; exit 1; }
 while read -r img; do
   add "${img}" "${img#docker.io/}" --platform "${PLAT}"   # the site registry mirrors docker.io at its root
-done < <(helm template saas "${TGZ}" | yq -N '.. | select(has("image")) | .image' | sort -u)
+done <<<"${imgs}"
 add "${STAGE}/charts/saas-airgap-hooli:${V}" "charts/saas-airgap-hooli:${V}" --from-plain-http
 tar -C "${W}" -cf "${OUT}/bundle-${V}.tar" bundle
 echo "out/bundle-${V}.tar: ${n} artifacts, $(du -h "${OUT}/bundle-${V}.tar" | cut -f1) (saas-bootstrap ${dep})"

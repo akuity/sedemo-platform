@@ -41,7 +41,7 @@ phase() { echo "  [$((SECONDS - last))s, total $((SECONDS - t0))s] $1"; last=${S
 
 echo "== New environment ${name}: tier ${tier}, tenant ${tenant}"
 grep -qx "${name}" <<<"$(kind get clusters 2>/dev/null)" \
-  || kind create cluster --name "${name}" --wait 120s >/dev/null 2>&1
+  || kind create cluster --name "${name}" --wait 120s >/dev/null
 phase "cluster up"
 retry 3 akuity argocd cluster create "${name}" "${CD[@]}" --upsert >/dev/null
 retry 3 apply_agent "${name}"

@@ -22,10 +22,22 @@ grep -q 'Logged In: true' <<<"$(argo account get-user-info 2>/dev/null)" || {
   echo "argocd is not logged in: argocd login ${ARGOCD_CONTEXT} --sso --grpc-web" >&2; exit 1; }
 
 echo "== Kargo project ${PROJECT} (sf-hub must run until it is gone)"
-if kargo get project "${PROJECT}" >/dev/null 2>&1; then
+# Only a NotFound counts as gone: any other error (API hiccup, expired login)
+# must not lead to deleting sf-hub under a project that still exists.
+project_state() {
+  local out
+  if out="$(kargo get project "${PROJECT}" 2>&1)"; then echo present
+  elif grep -qiE 'not.?found' <<<"${out}"; then echo gone
+  else echo "  kargo get project failed: ${out}" >&2; echo error; fi
+}
+state="$(project_state)"
+[[ "${state}" != error ]] || exit 1
+if [[ "${state}" == present ]]; then
   kargo delete project "${PROJECT}" >/dev/null
-  for _ in $(seq 1 60); do kargo get project "${PROJECT}" >/dev/null 2>&1 || break; sleep 5; done
-  if kargo get project "${PROJECT}" >/dev/null 2>&1; then
+  for _ in $(seq 1 60); do
+    state="$(project_state)"; [[ "${state}" == present ]] || break; sleep 5
+  done
+  if [[ "${state}" != gone ]]; then
     echo "  still terminating after 5 min; leaving sf-hub and the clusters in place." >&2
     echo "  Check the Kargo UI, then re-run." >&2
     exit 1
