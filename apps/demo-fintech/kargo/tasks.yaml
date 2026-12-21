@@ -33,6 +33,7 @@ spec:
       path: ${{ vars.overlay }}
       images:
       - image: ${{ vars.imageRepo }}
+        tag: ${{ imageFrom(vars.imageRepo).Tag }}
   - uses: kustomize-build
     config:
       path: ${{ vars.overlay }}
