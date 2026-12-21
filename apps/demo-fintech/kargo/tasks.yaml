@@ -89,14 +89,6 @@ spec:
       targetBranch: rendered/demo-fintech/${{ ctx.stage }}
       title: "Release guestbook ${{ imageFrom(vars.imageRepo).Tag }} to ${{ ctx.stage }}"
       description: ${{ vars.prDescription }}
-  - uses: send-message
-    if: ${{ success() && (vars.asPR == "true") }}
-    continueOnError: true
-    config:
-      channel:
-        kind: ClusterMessageChannel
-        name: kargo-notification
-      message: ":eyes: *${{ ctx.stage }}* release ${{ imageFrom(vars.imageRepo).Tag }} needs PR approval: ${{ task.outputs['open-pr'].pr.url }}"
   # Holds the promotion until the PR is merged. Closed without merge = failed.
   - uses: git-wait-for-pr
     as: wait-for-pr

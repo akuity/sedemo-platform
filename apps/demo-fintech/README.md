@@ -37,7 +37,6 @@ Warehouse (image + app config commit)
 | Audit | `record-audit-event` to the Akuity audit log. CR number, PR URL and promoter are saved on the Freight. |
 | Failure path | Release form has **Simulate deploy failure**. A `fail` step runs after the sync: the change goes to Review / unsuccessful and a `prod-release-failed` audit event is recorded. |
 | Emergency releases (break glass) | Release type **emergency** skips the CAB wait. Someone in `sedemo-breakglass` must approve in Kargo (`wait-for-approval`), and it can't be the requester. An emergency change is raised and left in Review for post-incident review, a `break-glass` audit event is recorded, and the Freight is marked `break-glass-review: pending`. The GitHub PR approval still applies. |
-| Notifications | Promotion events and "PR needs approval" go to #kargo-notifications. |
 
 ## Talk track
 
@@ -74,7 +73,6 @@ git switch main
 | Trivy, Kyverno steps | `kargo-shared/trivy-image.yaml`, `kargo-shared/kyverno-policy-check-apply.yaml` (CustomPromotionSteps; each runs a short-lived container) |
 | QE mock runner | `apps/team-daniel/qe-mock` (job `demo-fintech-regression`). Its pass/fail toggle is shared with team-daniel. |
 | API test endpoint | `https://pokeapi.co` (`kargo/analysis.yaml`). Point it at a real health or contract endpoint for a customer POC. |
-| Slack | `ClusterMessageChannel/kargo-notification` (defined in demo-snow) |
 
 ## Known limitations
 
