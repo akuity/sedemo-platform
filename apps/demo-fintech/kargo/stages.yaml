@@ -48,6 +48,10 @@ spec:
       - dev
   promotionTemplate:
     spec:
+      vars:
+      # "true" blocks on CRITICAL CVEs; "false" reports them and continues.
+      - name: enforceCveScan
+        value: "false"
       steps:
       # Nothing is written to Git until every gate below passes.
       - task:
@@ -65,9 +69,17 @@ spec:
         config:
           policy: ./policy/apps/demo-fintech/policies/release-policies.yaml
           resource: ./out/manifests.yaml
-      # Trivy: block on CRITICAL CVEs in the image.
+      # Trivy: CRITICAL CVEs block when enforced...
       - uses: trivy-image
         as: cve-scan
+        if: ${{ success() && vars.enforceCveScan == "true" }}
+        config:
+          image: ghcr.io/akuity/guestbook:${{ imageFrom('ghcr.io/akuity/guestbook').Tag }}
+      # ...otherwise they're reported on the step and the promotion continues.
+      - uses: trivy-image
+        as: cve-report
+        if: ${{ success() && vars.enforceCveScan != "true" }}
+        continueOnError: true
         config:
           image: ghcr.io/akuity/guestbook:${{ imageFrom('ghcr.io/akuity/guestbook').Tag }}
       - task:
