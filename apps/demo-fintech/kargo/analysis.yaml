@@ -1,0 +1,20 @@
+# Simulated API test (same pattern as team-emily). Runs in the controller,
+# no pods. pikachu (112) passes, charizard (240) fails.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: api-verification
+  namespace: demo-fintech
+spec:
+  args:
+  - name: pokemon
+  metrics:
+  - name: api-check
+    interval: 5s
+    count: 3
+    failureLimit: 1
+    successCondition: result < 200
+    provider:
+      web:
+        url: https://pokeapi.co/api/v2/pokemon/{{ args.pokemon }}
+        jsonPath: "{$.base_experience}"

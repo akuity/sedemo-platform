@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+- deployment.yaml
+
+# App config. Overlays merge their own values on top.
+# Each change gets a new hash suffix, so the diff shows up in Argo CD.
+configMapGenerator:
+- name: app-config
+  literals:
+  - LOG_LEVEL=info
+  - FEATURE_NEW_LEDGER_VIEW=false
+
+images:
+- name: ghcr.io/akuity/guestbook
+  newTag: v0.0.2

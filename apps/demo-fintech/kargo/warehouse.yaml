@@ -1,0 +1,20 @@
+# One Freight = image + the config commit it ships with.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: demo-fintech
+  namespace: demo-fintech
+spec:
+  subscriptions:
+  - image:
+      repoURL: ghcr.io/akuity/guestbook
+      imageSelectionStrategy: SemVer
+      discoveryLimit: 10
+  - git:
+      repoURL: https://github.com/akuity/sedemo-platform
+      branch: main
+      commitSelectionStrategy: NewestFromBranch
+      discoveryLimit: 20
+      # Only app config. Kargo never writes here, so no promotion loops.
+      includePaths:
+      - apps/demo-fintech/app

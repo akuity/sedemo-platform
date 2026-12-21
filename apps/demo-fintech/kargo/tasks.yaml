@@ -1,0 +1,164 @@
+# Render the env's Kustomize overlay at the Freight's exact config commit,
+# with the Freight's image. The overlays in main are only read, never edited.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: render
+  namespace: demo-fintech
+spec:
+  vars:
+  - name: repoURL
+    value: https://github.com/akuity/sedemo-platform
+  - name: imageRepo
+    value: ghcr.io/akuity/guestbook
+  - name: overlay
+    value: ./src/apps/demo-fintech/app/overlays/${{ ctx.stage }}
+  steps:
+  - uses: git-clone
+    config:
+      repoURL: ${{ vars.repoURL }}
+      checkout:
+      # Config exactly as it was when this Freight was created.
+      - commit: ${{ commitFrom(vars.repoURL).ID }}
+        path: ./src
+      - branch: rendered/demo-fintech/${{ ctx.stage }}
+        create: true
+        path: ./out
+  - uses: git-clear
+    config:
+      path: ./out
+  - uses: kustomize-set-image
+    as: set-image
+    config:
+      path: ${{ vars.overlay }}
+      images:
+      - image: ${{ vars.imageRepo }}
+  - uses: kustomize-build
+    config:
+      path: ${{ vars.overlay }}
+      outPath: ./out/manifests.yaml
+---
+# Commit the rendered manifests and deploy.
+# asPR=false: push straight to the env branch.
+# asPR=true:  open a PR and wait for a human to approve and merge it.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: publish
+  namespace: demo-fintech
+spec:
+  vars:
+  - name: repoURL
+    value: https://github.com/akuity/sedemo-platform
+  - name: imageRepo
+    value: ghcr.io/akuity/guestbook
+  - name: asPR
+    value: "false"
+  - name: prDescription
+    value: ""
+  steps:
+  - uses: git-commit
+    as: commit
+    config:
+      path: ./out
+      message: "${{ ctx.stage }}: guestbook ${{ imageFrom(vars.imageRepo).Tag }}, config ${{ commitFrom(vars.repoURL).ID[0:7] }}"
+  - uses: git-push
+    as: push
+    if: ${{ success() && (vars.asPR != "true") }}
+    retry:
+      errorThreshold: 3
+    config:
+      path: ./out
+      targetBranch: rendered/demo-fintech/${{ ctx.stage }}
+  - uses: git-push
+    as: pr-push
+    if: ${{ success() && (vars.asPR == "true") }}
+    retry:
+      errorThreshold: 3
+    config:
+      path: ./out
+      generateTargetBranch: true
+  - uses: git-open-pr
+    as: open-pr
+    if: ${{ success() && (vars.asPR == "true") }}
+    config:
+      repoURL: ${{ vars.repoURL }}
+      sourceBranch: ${{ task.outputs['pr-push'].branch }}
+      targetBranch: rendered/demo-fintech/${{ ctx.stage }}
+      title: "Release guestbook ${{ imageFrom(vars.imageRepo).Tag }} to ${{ ctx.stage }}"
+      description: ${{ vars.prDescription }}
+  - uses: send-message
+    if: ${{ success() && (vars.asPR == "true") }}
+    continueOnError: true
+    config:
+      channel:
+        kind: ClusterMessageChannel
+        name: kargo-notification
+      message: ":eyes: *${{ ctx.stage }}* release ${{ imageFrom(vars.imageRepo).Tag }} needs PR approval: ${{ task.outputs['open-pr'].pr.url }}"
+  # Holds the promotion until the PR is merged. Closed without merge = failed.
+  - uses: git-wait-for-pr
+    as: wait-for-pr
+    if: ${{ success() && (vars.asPR == "true") }}
+    retry:
+      timeout: 48h
+    config:
+      repoURL: ${{ vars.repoURL }}
+      prNumber: ${{ task.outputs['open-pr'].pr.id }}
+  # Sync and wait for Argo CD to land the exact commit.
+  - uses: argocd-update
+    if: ${{ success() && (vars.asPR != "true") }}
+    config:
+      apps:
+      - name: demo-fintech-${{ ctx.stage }}
+        sources:
+        - repoURL: ${{ vars.repoURL }}
+          desiredRevision: ${{ task.outputs['push'].commit }}
+  - uses: argocd-update
+    if: ${{ success() && (vars.asPR == "true") }}
+    config:
+      apps:
+      - name: demo-fintech-${{ ctx.stage }}
+        sources:
+        - repoURL: ${{ vars.repoURL }}
+          desiredRevision: ${{ task.outputs['wait-for-pr'].commit }}
+  # Exposed to the Stage as outputs.<task alias>.prURL
+  - uses: compose-output
+    if: ${{ success() && (vars.asPR == "true") }}
+    config:
+      prURL: ${{ task.outputs['open-pr'].pr.url }}
+---
+# External QE suite gate, plain http steps (works the same against real Jenkins).
+# Mock runner: https://qe.team-daniel.akpdemoapps.link (flip pass/fail there).
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: qe-suite-gate
+  namespace: demo-fintech
+spec:
+  vars:
+  - name: qeBaseURL
+    value: https://qe.team-daniel.akpdemoapps.link
+  - name: qeJob
+    value: demo-fintech-regression
+  - name: imageRepo
+    value: ghcr.io/akuity/guestbook
+  steps:
+  - uses: http
+    as: qe-trigger
+    config:
+      method: POST
+      url: ${{ vars.qeBaseURL }}/job/${{ vars.qeJob }}/buildWithParameters?environment=${{ ctx.stage }}&version=${{ imageFrom(vars.imageRepo).Tag }}
+      successExpression: response.status == 201
+      outputs:
+      - name: buildNumber
+        fromExpression: response.body.number
+  # Polls until the run finishes. Failed run = failed promotion.
+  - uses: http
+    as: qe-wait
+    retry:
+      timeout: 15m
+    config:
+      method: GET
+      url: ${{ vars.qeBaseURL }}/job/${{ vars.qeJob }}/${{ task.outputs['qe-trigger'].buildNumber }}/api/json
+      successExpression: response.status == 200 && response.body.building == false && response.body.result == "SUCCESS"
+      failureExpression: response.status == 200 && response.body.building == false && response.body.result != "SUCCESS"

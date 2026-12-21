@@ -1,0 +1,392 @@
+# dev -> stage -> prod. Each Stage only accepts Freight verified in the one before it.
+# Verified = synced, healthy, and the API test passed.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: dev
+  namespace: demo-fintech
+  annotations:
+    kargo.akuity.io/color: gray
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: demo-fintech
+    sources:
+      direct: true
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: render
+      - task:
+          name: publish
+  # API test after deploy. Set to charizard to show a failure.
+  verification:
+    analysisTemplates:
+    - name: api-verification
+    args:
+    - name: pokemon
+      value: pikachu
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: stage
+  namespace: demo-fintech
+  annotations:
+    kargo.akuity.io/color: amber
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: demo-fintech
+    sources:
+      stages:
+      - dev
+  promotionTemplate:
+    spec:
+      steps:
+      # Nothing is written to Git until every gate below passes.
+      - task:
+          name: render
+      # Policies come from main, not the Freight's commit, so a release can't weaken them.
+      - uses: git-clone
+        config:
+          repoURL: https://github.com/akuity/sedemo-platform
+          checkout:
+          - branch: main
+            path: ./policy
+      # Kyverno: rendered manifests must pass the release policies.
+      - uses: kyverno-policy-apply
+        as: policy-check
+        config:
+          policy: ./policy/apps/demo-fintech/policies/release-policies.yaml
+          resource: ./out/manifests.yaml
+      # Trivy: block on CRITICAL CVEs in the image.
+      - uses: trivy-image
+        as: cve-scan
+        config:
+          image: ghcr.io/akuity/guestbook:${{ imageFrom('ghcr.io/akuity/guestbook').Tag }}
+      - task:
+          name: qe-suite-gate
+      - task:
+          name: publish
+  # API test after deploy. Set to charizard to show a failure.
+  verification:
+    analysisTemplates:
+    - name: api-verification
+    args:
+    - name: pokemon
+      value: pikachu
+---
+# Manual, QA/release group only (roles.yaml). Two paths, picked in the release form:
+#   normal:    ServiceNow change must reach Implement (CAB) before the PR opens.
+#   emergency: break-glass group approves in Kargo instead of waiting on CAB.
+#              An emergency change is raised and left in Review for post-incident review.
+# Both paths still go through a GitHub PR (the repo's branch protection decides who approves).
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod
+  namespace: demo-fintech
+  annotations:
+    kargo.akuity.io/color: green
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: demo-fintech
+    sources:
+      stages:
+      - stage
+      # Freight must sit verified in stage this long before prod.
+      requiredSoakTime: 5m
+  promotionTemplate:
+    spec:
+      vars:
+      - name: imageRepo
+        value: ghcr.io/akuity/guestbook
+      - name: snowSecret
+        value: kargo-step-snow
+      - name: standardTemplateId
+        value: 563504cc47410200e90d87e8dee490e2
+      # ServiceNow configuration item to attach. Empty = skip.
+      - name: ciName
+        value: ""
+      steps:
+      # 1. Release details, answered by QA/release (admins for demo access).
+      - uses: get-user-input
+        as: release
+        config:
+          display: >-
+            Prod release of guestbook ${{ imageFrom(vars.imageRepo).Tag }}
+            (Freight ${{ ctx.targetFreight.alias }}). Choose "emergency" only to
+            skip the CAB wait: a break-glass approver must authorize it and it is
+            flagged for review.
+          responders:
+          - claim: groups
+            value: sedemo-qa
+          - claim: groups
+            value: sedemo-admin
+          schema:
+            type: object
+            required: [release_type, change_type, note]
+            properties:
+              release_type:
+                type: string
+                title: Release type
+                enum: [normal, emergency]
+                default: normal
+              change_type:
+                type: string
+                title: Change type (normal releases)
+                description: Standard = pre-approved, Normal = needs CAB approval.
+                enum: [Normal, Standard]
+                default: Normal
+              note:
+                type: string
+                title: What's in this release (for emergency, why)
+                minLength: 3
+              simulate_failure:
+                type: boolean
+                title: Simulate deploy failure
+                description: Demo only. Fails after the sync, so the change is marked unsuccessful.
+                default: false
+
+      # 2. Emergency only: break-glass approval in Kargo (two-person rule).
+      - uses: wait-for-approval
+        as: break-glass-approval
+        if: ${{ success() && outputs.release.values.release_type == "emergency" }}
+        config:
+          pollInterval: 10s
+          approvers:
+          - claim: groups
+            value: sedemo-breakglass
+            required: true
+      - uses: fail
+        as: self-approved
+        if: ${{ success() && outputs.release.values.release_type == "emergency" && outputs['break-glass-approval'].responses[0].user == outputs.release.respondedBy }}
+        config:
+          message: Emergency release must be authorized by someone other than the requester (${{ outputs.release.respondedBy }}).
+
+      # 3. ServiceNow change request: emergency, standard (template) or normal.
+      - uses: snow-create
+        as: change-request
+        config:
+          credentials:
+            sharedSecretName: ${{ vars.snowSecret }}
+            type: basic
+          tableName: change_request
+          template:
+            type: '${{ outputs.release.values.release_type == "emergency" ? "emergency" : (outputs.release.values.change_type == "Standard" ? "standard" : "normal") }}'
+            templateId: '${{ outputs.release.values.release_type != "emergency" && outputs.release.values.change_type == "Standard" ? vars.standardTemplateId : "" }}'
+          parameters:
+            short_description: '[demo-fintech] ${{ outputs.release.values.release_type == "emergency" ? "EMERGENCY: " : "" }}Deploy guestbook ${{ imageFrom(vars.imageRepo).Tag }} to prod'
+            description: ${{ outputs.release.values.note }}
+            implementation_plan: ${{ ctx.uiBaseUrl }}/project/${{ ctx.project }}/promotion/${{ ctx.promotion }}
+            assignment_group: Application Development
+            impact: "3"
+            urgency: "3"
+
+      # Optional: link the configuration item (CMDB) to the change.
+      - uses: snow-query-records
+        as: ci
+        if: ${{ success() && (vars.ciName != "") }}
+        config:
+          credentials:
+            sharedSecretName: ${{ vars.snowSecret }}
+            type: basic
+          tableName: cmdb_ci
+          query:
+            name: ${{ vars.ciName }}
+      - uses: snow-update
+        if: ${{ success() && (vars.ciName != "") }}
+        config:
+          credentials:
+            sharedSecretName: ${{ vars.snowSecret }}
+            type: basic
+          tableName: change_request
+          ticketId: ${{ outputs['change-request'].sys_id }}
+          parameters:
+            cmdb_ci: ${{ outputs.ci.sys_id }}
+
+      # 4a. Normal: Standard skips CAB (straight to Scheduled), then wait for Implement.
+      - uses: snow-update
+        if: ${{ success() && outputs.release.values.release_type != "emergency" && outputs.release.values.change_type == "Standard" }}
+        config:
+          credentials:
+            sharedSecretName: ${{ vars.snowSecret }}
+            type: basic
+          tableName: change_request
+          ticketId: ${{ outputs['change-request'].sys_id }}
+          parameters:
+            state: "-2"
+      - uses: snow-wait-for-condition
+        if: ${{ success() && outputs.release.values.release_type != "emergency" }}
+        config:
+          credentials:
+            sharedSecretName: ${{ vars.snowSecret }}
+            type: basic
+          tableName: change_request
+          ticketId: ${{ outputs['change-request'].sys_id }}
+          condition: state=-1
+          pollInterval: 10s
+
+      # 4b. Emergency: record who broke glass, before anything ships.
+      - uses: record-audit-event
+        as: audit-break-glass
+        if: ${{ success() && outputs.release.values.release_type == "emergency" }}
+        retry:
+          errorThreshold: 3
+        config:
+          type: break-glass
+          message: >-
+            EMERGENCY prod release of guestbook ${{ imageFrom(vars.imageRepo).Tag }}
+            requested by ${{ outputs.release.respondedBy }}, authorized by
+            ${{ outputs['break-glass-approval'].responses[0].user }}.
+            Change ${{ outputs['change-request'].number }}. Reason: ${{ outputs.release.values.note }}
+          actor: ${{ outputs['break-glass-approval'].responses[0].user }}
+
+      - uses: set-metadata
+        config:
+          updates:
+          - kind: Freight
+            name: ${{ ctx.targetFreight.name }}
+            values:
+              change-request: ${{ outputs['change-request'].number }}
+              prod-release-type: ${{ outputs.release.values.release_type }}
+
+      # 5. Render, open the PR, wait for approval + merge, sync. Same for both paths.
+      - task:
+          name: render
+      - task:
+          name: publish
+        as: publish
+        vars:
+        - name: asPR
+          value: "true"
+        - name: prDescription
+          value: |-
+            ${{ outputs.release.values.release_type == "emergency" ? "**EMERGENCY release** (break glass, authorized in Kargo)" : "Normal release" }}
+            ServiceNow change: ${{ outputs['change-request'].number }}
+            Requested by: ${{ outputs.release.respondedBy }}
+            Note: ${{ outputs.release.values.note }}
+            Verified in dev and stage. Kargo promotion: ${{ ctx.uiBaseUrl }}/project/${{ ctx.project }}/promotion/${{ ctx.promotion }}
+
+      # Demo: "Simulate deploy failure" in the release form.
+      - uses: fail
+        as: simulated-failure
+        if: ${{ success() && outputs.release.values.simulate_failure == true }}
+        config:
+          message: Simulated deploy failure (release form). Change ${{ outputs['change-request'].number }} will be marked unsuccessful.
+
+      # 6a. Normal: close the change (Review, then Closed successful).
+      - uses: snow-update
+        as: change-review
+        if: ${{ success() && outputs.release.values.release_type != "emergency" }}
+        config:
+          credentials:
+            sharedSecretName: ${{ vars.snowSecret }}
+            type: basic
+          tableName: change_request
+          ticketId: ${{ outputs['change-request'].sys_id }}
+          parameters:
+            state: "0"
+            work_notes: Deployed by Kargo. PR ${{ outputs.publish.prURL }}
+      - uses: snow-update
+        as: change-closed
+        if: ${{ success() && outputs.release.values.release_type != "emergency" }}
+        config:
+          credentials:
+            sharedSecretName: ${{ vars.snowSecret }}
+            type: basic
+          tableName: change_request
+          ticketId: ${{ outputs['change-request'].sys_id }}
+          parameters:
+            state: "3"
+            close_code: successful
+            close_notes: Promotion ${{ ctx.promotion }} succeeded.
+
+      # 6b. Emergency: leave the change in Review for post-incident review.
+      - uses: snow-update
+        as: change-pir
+        if: ${{ success() && outputs.release.values.release_type == "emergency" }}
+        config:
+          credentials:
+            sharedSecretName: ${{ vars.snowSecret }}
+            type: basic
+          tableName: change_request
+          ticketId: ${{ outputs['change-request'].sys_id }}
+          parameters:
+            state: "0"
+            work_notes: >-
+              Emergency release deployed by Kargo (PR ${{ outputs.publish.prURL }}).
+              Authorized by ${{ outputs['break-glass-approval'].responses[0].user }}.
+              Post-incident review required.
+
+      # Failed after the change opened (PR closed, sync or simulated failure): record it.
+      - uses: snow-update
+        as: change-failed
+        if: ${{ failure() && (outputs['change-request']?.sys_id ?? '') != '' }}
+        config:
+          credentials:
+            sharedSecretName: ${{ vars.snowSecret }}
+            type: basic
+          tableName: change_request
+          ticketId: ${{ outputs['change-request'].sys_id }}
+          parameters:
+            state: "0"
+            close_code: unsuccessful
+            work_notes: Promotion ${{ ctx.promotion }} failed. See Kargo for the failed step.
+      - uses: record-audit-event
+        if: ${{ failure() }}
+        retry:
+          errorThreshold: 3
+        config:
+          type: prod-release-failed
+          message: >-
+            Prod release of guestbook ${{ imageFrom(vars.imageRepo).Tag }} failed or was
+            rejected (change ${{ outputs['change-request']?.number ?? 'not created' }}).
+            See promotion ${{ ctx.promotion }}.
+          actor: ${{ ctx.meta.promotion.actor }}
+
+      # 7. Audit trail: Akuity audit log + evidence on the Freight.
+      - uses: record-audit-event
+        retry:
+          errorThreshold: 3
+        config:
+          type: prod-release
+          message: >-
+            guestbook ${{ imageFrom(vars.imageRepo).Tag }} released to prod
+            (${{ outputs.release.values.release_type }}).
+            Change ${{ outputs['change-request'].number }}, PR ${{ outputs.publish.prURL }},
+            requested by ${{ outputs.release.respondedBy }}.
+          actor: ${{ outputs.release.respondedBy }}
+      - uses: set-metadata
+        config:
+          updates:
+          - kind: Freight
+            name: ${{ ctx.targetFreight.name }}
+            values:
+              prod-pr: ${{ outputs.publish.prURL }}
+              prod-promoted-by: ${{ outputs.release.respondedBy }}
+      - uses: set-metadata
+        if: ${{ success() && outputs.release.values.release_type == "emergency" }}
+        config:
+          updates:
+          - kind: Freight
+            name: ${{ ctx.targetFreight.name }}
+            values:
+              break-glass-authorized-by: ${{ outputs['break-glass-approval'].responses[0].user }}
+              break-glass-review: pending
+  # API test after deploy. Set to charizard to show a failure.
+  verification:
+    analysisTemplates:
+    - name: api-verification
+    args:
+    - name: pokemon
+      value: pikachu

@@ -1,0 +1,70 @@
+# Release policies, checked by Kyverno CLI against the rendered manifests in
+# stage, before anything is written to Git. One violation blocks the release.
+# Read from main (not the Freight's commit), so a release can't weaken them.
+# Adapted from governed-teams/policies/prod-policies.yaml.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-purpose-label
+spec:
+  validationFailureAction: Enforce
+  rules:
+  - name: purpose-label-on-workloads
+    match:
+      any:
+      - resources:
+          kinds:
+          - Deployment
+    validate:
+      message: "Workloads need a 'purpose' label on the pod template."
+      pattern:
+        spec:
+          template:
+            metadata:
+              labels:
+                purpose: "?*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: approved-registries
+spec:
+  validationFailureAction: Enforce
+  rules:
+  - name: images-from-approved-registries
+    match:
+      any:
+      - resources:
+          kinds:
+          - Deployment
+    validate:
+      message: "Images must come from an approved registry (ghcr.io/akuity/*)."
+      pattern:
+        spec:
+          template:
+            spec:
+              containers:
+              - image: "ghcr.io/akuity/*"
+---
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-privileged
+spec:
+  validationFailureAction: Enforce
+  rules:
+  - name: no-privileged-containers
+    match:
+      any:
+      - resources:
+          kinds:
+          - Deployment
+    validate:
+      message: "Privileged containers aren't allowed."
+      pattern:
+        spec:
+          template:
+            spec:
+              containers:
+              - =(securityContext):
+                  =(privileged): "false"

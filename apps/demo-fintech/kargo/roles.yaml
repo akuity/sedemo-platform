@@ -1,0 +1,107 @@
+# Who can promote where. Groups come from the SSO "groups" claim.
+# Developers: dev only. QA/release: stage and prod. Break glass: approve only.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: developer
+  namespace: demo-fintech
+  annotations:
+    kargo.akuity.io/description: Developers. Promote to dev only.
+    rbac.kargo.akuity.io/claims: '{"groups":["sedemo-dev"]}'
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: developer
+  namespace: demo-fintech
+rules:
+- apiGroups: [kargo.akuity.io]
+  resources: [promotions]
+  verbs: [create, patch, update]
+- apiGroups: [kargo.akuity.io]
+  resources: [stages]
+  verbs: [promote]
+  resourceNames: [dev]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: developer
+  namespace: demo-fintech
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: developer
+subjects:
+- kind: ServiceAccount
+  name: developer
+  namespace: demo-fintech
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: qa-release
+  namespace: demo-fintech
+  annotations:
+    kargo.akuity.io/description: QA / release managers. Promote to stage and prod.
+    rbac.kargo.akuity.io/claims: '{"groups":["sedemo-qa"]}'
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: qa-release
+  namespace: demo-fintech
+rules:
+- apiGroups: [kargo.akuity.io]
+  resources: [promotions]
+  verbs: [create, patch, update]
+- apiGroups: [kargo.akuity.io]
+  resources: [stages]
+  verbs: [promote]
+  resourceNames: [stage, prod]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: qa-release
+  namespace: demo-fintech
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: qa-release
+subjects:
+- kind: ServiceAccount
+  name: qa-release
+  namespace: demo-fintech
+---
+# Break-glass approvers. Can't promote; only authorize emergency prod releases
+# (the wait-for-approval step in prod). Needs view access to see the Promotion.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: break-glass
+  namespace: demo-fintech
+  annotations:
+    kargo.akuity.io/description: Authorizes emergency prod releases. Every use is audited.
+    rbac.kargo.akuity.io/claims: '{"groups":["sedemo-breakglass"]}'
+---
+# All three groups can see everything in the project.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: viewers
+  namespace: demo-fintech
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kargo-viewer
+subjects:
+- kind: ServiceAccount
+  name: developer
+  namespace: demo-fintech
+- kind: ServiceAccount
+  name: qa-release
+  namespace: demo-fintech
+- kind: ServiceAccount
+  name: break-glass
+  namespace: demo-fintech

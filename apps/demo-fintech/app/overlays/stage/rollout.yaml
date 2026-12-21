@@ -1,0 +1,24 @@
+# Stage only: Argo Rollouts canary with 1 replica. Uses the Deployment's pod
+# template (workloadRef), so image and config changes roll out as a canary.
+# The Deployment stays at 0 replicas.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: guestbook
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  selector:
+    matchLabels:
+      app: guestbook
+  workloadRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: guestbook
+  strategy:
+    canary:
+      steps:
+      - setWeight: 50
+      - pause:
+          duration: 30s
+      - setWeight: 100

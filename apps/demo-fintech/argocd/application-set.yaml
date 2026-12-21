@@ -1,0 +1,36 @@
+# One app per env. Each tracks a rendered branch that only Kargo writes.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: demo-fintech
+  namespace: argocd
+spec:
+  generators:
+  - list:
+      elements:
+      - stage: dev
+      - stage: stage
+      - stage: prod
+  template:
+    metadata:
+      name: demo-fintech-{{stage}}
+      labels:
+        app.kubernetes.io/part-of: demo-fintech
+        kargo.akuity.io/stage: '{{stage}}'
+      annotations:
+        kargo.akuity.io/authorized-stage: demo-fintech:{{stage}}
+    spec:
+      project: demo-fintech
+      source:
+        repoURL: https://github.com/akuity/sedemo-platform
+        targetRevision: rendered/demo-fintech/{{stage}}
+        path: .
+      destination:
+        name: sedemo-primary
+        namespace: demo-fintech-{{stage}}
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+        - CreateNamespace=true
