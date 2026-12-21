@@ -1,0 +1,29 @@
+# replicas: 0 keeps the demo free: no pods, just config and image changes.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: guestbook
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: guestbook
+  template:
+    metadata:
+      labels:
+        app: guestbook
+        # Required by the release policies. Remove it to show Kyverno block a release.
+        purpose: customer-portal
+    spec:
+      containers:
+      - name: guestbook
+        image: ghcr.io/akuity/guestbook
+        envFrom:
+        - configMapRef:
+            name: app-config
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 64Mi

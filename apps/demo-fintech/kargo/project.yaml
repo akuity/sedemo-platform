@@ -1,0 +1,21 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: demo-fintech
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+---
+# dev and stage promote themselves once gates pass. prod is always manual.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: demo-fintech
+  namespace: demo-fintech
+spec:
+  promotionPolicies:
+  - stageSelector:
+      name: dev
+    autoPromotionEnabled: true
+  - stageSelector:
+      name: stage
+    autoPromotionEnabled: true

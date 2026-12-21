@@ -1,0 +1,15 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: demo-fintech
+  namespace: argocd
+spec:
+  description: Regulated fintech release pipeline (Kustomize, PR approvals, ServiceNow)
+  sourceRepos:
+  - https://github.com/akuity/sedemo-platform
+  destinations:
+  - name: sedemo-primary
+    namespace: demo-fintech-*
+  clusterResourceWhitelist:
+  - group: ''
+    kind: Namespace
