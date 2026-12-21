@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: guestbook
+  namespace: demo-fintech-prod
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: guestbook
+  template:
+    metadata:
+      labels:
+        app: guestbook
+        purpose: customer-portal
+    spec:
+      containers:
+      - envFrom:
+        - configMapRef:
+            name: app-config-74dmc9645m
+        image: ghcr.io/akuity/guestbook:v0.0.2
+        name: guestbook
+        resources:
+          limits:
+            memory: 64Mi
+          requests:
+            cpu: 10m
+            memory: 16Mi
+---
+apiVersion: v1
+data:
+  APP_ENV: prod
+  FEATURE_NEW_LEDGER_VIEW: "false"
+  LOG_LEVEL: info
+kind: ConfigMap
+metadata:
+  name: app-config-74dmc9645m
+  namespace: demo-fintech-prod
