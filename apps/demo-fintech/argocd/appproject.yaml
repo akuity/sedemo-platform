@@ -1,3 +1,5 @@
+# Shared by the env apps (sedemo-primary) and kargo-demo-fintech (kargo cluster,
+# cluster-scoped Kargo Project), so destinations match the other demos.
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
@@ -6,10 +8,11 @@ metadata:
 spec:
   description: Regulated fintech release pipeline (Kustomize, PR approvals, ServiceNow)
   sourceRepos:
-  - https://github.com/akuity/sedemo-platform
+  - '*'
   destinations:
-  - name: sedemo-primary
-    namespace: demo-fintech-*
+  - server: '*'
+    name: '*'
+    namespace: '*'
   clusterResourceWhitelist:
-  - group: ''
-    kind: Namespace
+  - group: '*'
+    kind: '*'
