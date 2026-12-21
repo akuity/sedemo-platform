@@ -115,8 +115,9 @@ spec:
       - name: standardTemplateId
         value: 563504cc47410200e90d87e8dee490e2
       # ServiceNow configuration item to attach. Empty = skip.
+      # Set to a CMDB CI name to link it; "none" skips (empty is rejected).
       - name: ciName
-        value: ""
+        value: none
       steps:
       # 1. Release details, answered by QA/release (admins for demo access).
       - uses: get-user-input
@@ -195,7 +196,7 @@ spec:
       # Optional: link the configuration item (CMDB) to the change.
       - uses: snow-query-records
         as: ci
-        if: ${{ success() && (vars.ciName != "") }}
+        if: ${{ success() && (vars.ciName != "none") }}
         config:
           credentials:
             sharedSecretName: ${{ vars.snowSecret }}
@@ -204,7 +205,7 @@ spec:
           query:
             name: ${{ vars.ciName }}
       - uses: snow-update
-        if: ${{ success() && (vars.ciName != "") }}
+        if: ${{ success() && (vars.ciName != "none") }}
         config:
           credentials:
             sharedSecretName: ${{ vars.snowSecret }}
