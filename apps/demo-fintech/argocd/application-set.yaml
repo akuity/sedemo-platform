@@ -16,6 +16,7 @@ spec:
       name: demo-fintech-{{stage}}
       labels:
         app.kubernetes.io/part-of: demo-fintech
+        app.kubernetes.io/name: guestbook
         kargo.akuity.io/stage: '{{stage}}'
       annotations:
         kargo.akuity.io/authorized-stage: demo-fintech:{{stage}}
