@@ -17,7 +17,7 @@ spec:
       containers:
       - envFrom:
         - configMapRef:
-            name: app-config-gcbkthfdhc
+            name: app-config-bk4g9949f4
         image: ghcr.io/akuity/guestbook:v0.0.2
         name: guestbook
         resources:
@@ -32,11 +32,11 @@ data:
   APP_ENV: stage
   FEATURE_NEW_LEDGER_VIEW: "false"
   LOG_LEVEL: info
-  MAX_TRANSFER_LIMIT: "10000"
+  MAX_TRANSFER_LIMIT: "25000"
   SESSION_TIMEOUT_MINUTES: "15"
 kind: ConfigMap
 metadata:
-  name: app-config-gcbkthfdhc
+  name: app-config-bk4g9949f4
   namespace: demo-fintech-stage
 ---
 apiVersion: argoproj.io/v1alpha1
