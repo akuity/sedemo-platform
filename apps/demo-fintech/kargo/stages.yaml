@@ -404,7 +404,7 @@ spec:
     - name: pokemon
       value: pikachu
 ---
-# Auto-rollback demo. No ServiceNow, no PR: pick succeed or fail.
+# Auto-rollback demo. No ServiceNow, no PR, no form: simulate.yaml decides.
 # A failed promotion makes Kargo re-promote the last verified Freight.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
@@ -425,37 +425,24 @@ spec:
   promotionTemplate:
     spec:
       steps:
-      # Rollbacks show this form too: choose "succeed" to finish the rollback.
-      - uses: get-user-input
-        as: outcome
-        config:
-          display: >-
-            Deploy ${{ ctx.targetFreight.alias }}. Choose "fail" to simulate a bad
-            deploy; Kargo then rolls back to the last verified Freight.
-          responders:
-          - claim: groups
-            value: sedemo-qa
-          - claim: groups
-            value: sedemo-admin
-          schema:
-            type: object
-            required: [result]
-            properties:
-              result:
-                type: string
-                title: Deploy result
-                enum: [succeed, fail]
-                default: succeed
       - task:
           name: render
       - task:
           name: publish
-      # Fails after the sync, so the bad config is live until the rollback.
+      # Read the release's own simulate.yaml (failDeploy: true/false).
+      - uses: yaml-parse
+        as: simulate
+        config:
+          path: ./src/apps/demo-fintech/app/overlays/prod-auto-rollback/simulate.yaml
+          outputs:
+          - name: failDeploy
+            fromExpression: failDeploy
+      # Fails after the sync, so the bad config is live until Kargo rolls back.
       - uses: fail
         as: simulated-failure
-        if: ${{ success() && (outputs.outcome?.values?.result ?? "succeed") == "fail" }}
+        if: ${{ success() && outputs.simulate.failDeploy == true }}
         config:
-          message: Simulated deploy failure. Kargo will roll back to the last verified Freight.
+          message: Release has failDeploy=true. Kargo will roll back to the last verified Freight.
   # A pass here records this Freight as the rollback target.
   verification:
     analysisTemplates:
