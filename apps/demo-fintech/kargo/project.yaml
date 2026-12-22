@@ -19,3 +19,9 @@ spec:
   - stageSelector:
       name: stage
     autoPromotionEnabled: true
+  # Failed promotion or verification = automatic rollback to the last verified Freight.
+  - stageSelector:
+      name: prod-auto-rollback
+    autoRollback:
+      onPromotion: [Failed]
+      onVerification: [Failed]
