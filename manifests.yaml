@@ -17,7 +17,7 @@ spec:
       containers:
       - envFrom:
         - configMapRef:
-            name: app-config-6cg4ffd4g4
+            name: app-config-59td7b5kfd
         image: ghcr.io/akuity/guestbook:v0.0.2
         name: guestbook
         resources:
@@ -31,11 +31,11 @@ apiVersion: v1
 data:
   APP_ENV: prod-auto-rollback
   FEATURE_NEW_LEDGER_VIEW: "false"
-  LOG_LEVEL: debug
+  LOG_LEVEL: info
   MAX_TRANSFER_LIMIT: "25000"
   RATE_LIMIT_PER_MINUTE: "120"
   SESSION_TIMEOUT_MINUTES: "15"
 kind: ConfigMap
 metadata:
-  name: app-config-6cg4ffd4g4
+  name: app-config-59td7b5kfd
   namespace: demo-fintech-prod-auto-rollback
