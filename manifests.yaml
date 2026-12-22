@@ -17,7 +17,7 @@ spec:
       containers:
       - envFrom:
         - configMapRef:
-            name: app-config-7f2276mdt2
+            name: app-config-4h4mbt45g9
         image: ghcr.io/akuity/guestbook:v0.0.2
         name: guestbook
         resources:
@@ -32,9 +32,9 @@ data:
   APP_ENV: dev
   FEATURE_NEW_LEDGER_VIEW: "false"
   LOG_LEVEL: debug
-  MAX_TRANSFER_LIMIT: "10000"
+  MAX_TRANSFER_LIMIT: "25000"
   SESSION_TIMEOUT_MINUTES: "15"
 kind: ConfigMap
 metadata:
-  name: app-config-7f2276mdt2
+  name: app-config-4h4mbt45g9
   namespace: demo-fintech-dev
