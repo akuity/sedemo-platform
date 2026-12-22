@@ -11,4 +11,4 @@ configMapGenerator:
   behavior: merge
   literals:
   - APP_ENV=prod-auto-rollback
-  - LOG_LEVEL=info
+  - LOG_LEVEL=debug

@@ -1,2 +1,2 @@
 # Demo only. true = this release fails after deploy and Kargo rolls back.
-failDeploy: false
+failDeploy: true
