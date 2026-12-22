@@ -13,6 +13,7 @@ configMapGenerator:
   - FEATURE_NEW_LEDGER_VIEW=false
   - MAX_TRANSFER_LIMIT=25000
   - SESSION_TIMEOUT_MINUTES=15
+  - RATE_LIMIT_PER_MINUTE=120
 
 images:
 - name: ghcr.io/akuity/guestbook
