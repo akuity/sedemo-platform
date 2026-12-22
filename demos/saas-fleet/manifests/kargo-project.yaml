@@ -1,0 +1,25 @@
+# Kargo project for the saas-fleet release train. Warehouse, Stages and
+# ProjectConfig (autoRollback) are added in later steps; every one of them
+# runs on the self-hosted shard sf-hub (agent on sf-internal-1).
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: saas-fleet
+---
+# Waves: internal, multi-tenant and single-tenant follow on their own once
+# the tier before them has verified the Freight; BYOC egress-only waits for a
+# person, and so does every air-gapped export. Every tier rolls itself back
+# to its last verified Freight when a promotion or its verification fails.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: saas-fleet
+  namespace: saas-fleet
+spec:
+  promotionPolicies:
+    - stageSelector: {name: "regex:^byoc-(egress|airgap)$"}
+      autoPromotionEnabled: false
+      autoRollback: {}
+    - stageSelector: {name: "regex:^(internal|multi-tenant|single-tenant)$"}
+      autoPromotionEnabled: true
+      autoRollback: {}
