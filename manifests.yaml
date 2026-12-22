@@ -17,7 +17,7 @@ spec:
       containers:
       - envFrom:
         - configMapRef:
-            name: app-config-74dmc9645m
+            name: app-config-5hhgm6h57m
         image: ghcr.io/akuity/guestbook:v0.0.2
         name: guestbook
         resources:
@@ -32,7 +32,8 @@ data:
   APP_ENV: prod
   FEATURE_NEW_LEDGER_VIEW: "false"
   LOG_LEVEL: info
+  MAX_TRANSFER_LIMIT: "10000"
 kind: ConfigMap
 metadata:
-  name: app-config-74dmc9645m
+  name: app-config-5hhgm6h57m
   namespace: demo-fintech-prod
