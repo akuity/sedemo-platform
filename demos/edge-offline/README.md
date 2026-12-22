@@ -134,6 +134,123 @@ What State Replication changes in the cluster:
   every SR site.
 - It can only be set when the cluster is first connected.
 
+## Air-gapped first boot: a site that never reaches the control plane (2026-12-10)
+
+Question: can a State Replication (SR) site work if it **never** connects, as a
+software vendor shipping into air-gapped customer sites would need? Argo CD
+v3.5.9-ak.113, agent 0.5.110, kind on OrbStack. Two sites, SR on, images
+pre-loaded into the node (every agent image is `IfNotPresent`), the in-site
+Gitea, and `outage.sh offline`:
+
+| Site | How it started |
+|---|---|
+| `edge-commissioned` | agent connected, an app synced from in-site Gitea, then cut off for good |
+| `edge-airgap` | cut off **before** the agent manifests were applied (checked with `netcheck.sh`); never connected |
+
+```bash
+./airgap-setup.sh commission     # edge-commissioned
+./airgap-setup.sh never          # edge-airgap
+./airgap-observe.sh edge-airgap  # pods, CRDs, local copies, config, workload, errors
+./airgap-seed.sh                 # carry config from edge-commissioned into edge-airgap
+./airgap-teardown.sh
+```
+
+Results:
+
+| | Result |
+|---|---|
+| Never connected, nothing added | **Does not start.** The manifests include the Application and AppProject CRDs but not the settings SR normally copies on first connect. The application controller crash-loops (`configmap "argocd-cm" not found`); the repo-server and notifications controller can't mount `argocd-tls-certs-cm`, `argocd-gpg-keys-cm` or `argocd-ssh-known-hosts-cm`. No AppProjects or Applications exist. |
+| Never connected, config carried in (`airgap-seed.sh`: the six instance ConfigMaps, `argocd-secret`, one AppProject, one Application created in the site) | **Works.** Synced and Healthy from in-site Gitea about 3 min after seeding. Drift reverted in 5 s; a new commit applied 6 s after a local hard refresh; a controller restart recovered in 46 s and reverted drift again in 7 s. The outage was confirmed afterwards. |
+| Never connected, **minimal site-generated** config: `argocd-secret` with a random `server.secretkey`, `argocd-cm` with only `application.resourceTrackingMethod: annotation`, both labelled `app.kubernetes.io/part-of: argocd`; the three volume ConfigMaps as copied | **Works.** New commit applied in 5 s, drift reverted in 5 s. Without the `part-of` label Argo CD ignores the objects and the controller crash-loops the same way. |
+| Connected once, then cut off | Works, as in the results above. |
+
+Local UI at the never-connected site: `argocd admin dashboard --kube-context
+kind-edge-airgap -n akuity` (CLI v3.6.4 against the v3.5.9-ak site) serves the
+Argo CD UI on the laptop through the Kubernetes API, with no control plane. It
+listed the locally created app as Synced/Healthy with its resource tree and
+managed resources, ran a manual sync (Succeeded) and streamed pod logs, with
+no errors. Creating an app from that UI was not tried.
+
+The `akuity-agent` (tunnel) pods stay `0/1` forever at a never-connected site,
+and the `syncer` container logs connection errors every few seconds; neither
+stops reconciliation.
+
+### Delivering updates to the never-connected site (`airgap-bundle/`)
+
+One carried-in tarball per release delivers images, desired state and
+Application changes together, through one in-site registry. No Git at the site.
+
+```bash
+./outage.sh edge-airgap airgap            # offline, but the site keeps its own DNS
+airgap-bundle/site-registry.sh            # site registry + containerd mirrors (customer-side setup)
+airgap-bundle/bundle.sh 1.1.0             # connected side: out/bundle-1.1.0.tar
+airgap-bundle/import.sh out/bundle-1.1.0.tar   # inside: load it into the site registry
+kubectl --context kind-edge-airgap apply -f airgap-bundle/install/site-install.yaml   # once
+```
+
+- **Images:** `edge-airgap-registry` (registry:2 on the kind network) stands in for
+  the customer's JFrog. Containerd on the node mirrors docker.io, gcr.io, quay.io,
+  registry.k8s.io and ghcr.io to it (`hosts.toml`; kind's containerd needed
+  `config_path` set, which a customer's nodes would already have), so manifests
+  keep their public image names. Registry logs confirm the pulls came from it.
+- **Desired state:** a `fleet-release` Helm chart whose version is the release
+  and whose values pin every app's chart version and values (the common
+  bootstrap-chart pattern), stored as OCI in the same registry.
+- **Application updates:** the only object created by hand is one root
+  Application (`site-install.yaml`, with the chart repository and project),
+  tracking `targetRevision: ">=1.0.0"`. It renders the app Applications, so a
+  release can add, change or remove apps.
+
+| Release | Change | Result |
+|---|---|---|
+| 1.0.0 | install: `web` on nginx 1.27.3 (not pre-loaded) | Synced/Healthy 5 s after the install manifest; import took 1 s |
+| 1.1.0 | `web` to nginx 1.27.4, new app `worker` (busybox) | **no operator action:** everything live 174 s after import (the normal poll) |
+| 1.2.0 | rollback: 1.0.0 content as a newer release, `worker` dropped | with one local hard refresh: `web` back on 1.27.3 in 5 s, `worker` pruned, all Synced/Healthy in 35 s |
+
+Notes: the root Application always takes the newest version in the registry,
+so rollback is a new release with old content, or pinning the root
+Application to an older version at the site. `outage.sh` gained an `airgap`
+mode: on OrbStack the node resolver (`0.250.250.254`) is translated to Docker's
+DNS only after the raw table, so `offline` also blocks in-site name lookups.
+Bundles are about 21 MB here; a real release with about 60 charts and their
+images will be far larger, so expect `oras` time per artifact to dominate.
+
+What a connected SR site receives (seen on `edge-commissioned`), worth knowing
+before shipping SR to customer sites:
+
+- `argocd-secret`, which holds only the instance's `server.secretkey`.
+- Repository credentials defined elsewhere on the instance (here a GitHub token
+  and a chart registry entry from other demos).
+- Every AppProject on the instance (44) and the full `argocd-cm`.
+
+### First connection wipes the site's local Applications (2026-12-16)
+
+The laptop rebooted on 2026-12-15, which cleared `outage.sh`'s rules inside the
+node containers, so both sites came back online. Nothing recorded the soak
+before that, so there is no multi-day offline result.
+
+What the reboot did show: once edge-airgap reached the control plane, it
+received the instance's AppProjects (all of them, not only its own), and both
+Applications created at the site (`airgap-local` and the bundle's root app)
+were gone. Re-creating `airgap-local` on the now-connected site: **deleted by
+the agent within 6 s.** The workload it managed was left running (the
+original 6-day-old Deployment), but unmanaged.
+
+So a never-connected site's own Applications last only until its first
+connection: the agent makes the site match the control plane, and an
+Application defined only at the site is removed. A site meant to stay
+air-gapped that briefly gets a path out (a firewall change, a maintenance
+laptop) loses its local definitions. Either define the site's Applications in
+the control plane as well, so the first sync keeps them, or make sure the site
+cannot reach the control plane at all. Agent pods restarted 155-387 times over
+the six days (crash loop while unreachable); expected, not harmful.
+
+Open (not tested): whether this is supported; which ConfigMap contents are
+really required; agent upgrades at a never-connected site (the
+`cluster-*.data` secret that feeds the upgrader was left out); behaviour over
+days or months (the soak was cut short by the reboot); whether an Application
+defined in the control plane *and* created locally survives first connection.
+
 ## What this suggests (to confirm with engineering)
 
 - Sites that lose their uplink: connect with **State Replication on**, and give them a
