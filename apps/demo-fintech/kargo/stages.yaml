@@ -403,3 +403,64 @@ spec:
     args:
     - name: pokemon
       value: pikachu
+---
+# Auto-rollback demo. No ServiceNow, no PR: pick succeed or fail.
+# A failed promotion makes Kargo re-promote the last verified Freight.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod-auto-rollback
+  namespace: demo-fintech
+  annotations:
+    kargo.akuity.io/color: red
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: demo-fintech
+    sources:
+      stages:
+      - stage
+  promotionTemplate:
+    spec:
+      steps:
+      # Rollbacks skip the form and redeploy the last good Freight.
+      - uses: get-user-input
+        as: outcome
+        if: ${{ !(ctx.meta?.promotion?.rollback ?? false) }}
+        config:
+          display: >-
+            Deploy ${{ ctx.targetFreight.alias }}. Choose "fail" to simulate a bad
+            deploy; Kargo then rolls back to the last verified Freight.
+          responders:
+          - claim: groups
+            value: sedemo-qa
+          - claim: groups
+            value: sedemo-admin
+          schema:
+            type: object
+            required: [result]
+            properties:
+              result:
+                type: string
+                title: Deploy result
+                enum: [succeed, fail]
+                default: succeed
+      - task:
+          name: render
+      - task:
+          name: publish
+      # Fails after the sync, so the bad config is live until the rollback.
+      - uses: fail
+        as: simulated-failure
+        if: ${{ success() && (outputs.outcome?.values?.result ?? "succeed") == "fail" }}
+        config:
+          message: Simulated deploy failure. Kargo will roll back to the last verified Freight.
+  # A pass here records this Freight as the rollback target.
+  verification:
+    analysisTemplates:
+    - name: api-verification
+    args:
+    - name: pokemon
+      value: pikachu

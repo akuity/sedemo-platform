@@ -11,6 +11,7 @@ spec:
       - stage: dev
       - stage: stage
       - stage: prod
+      - stage: prod-auto-rollback
   template:
     metadata:
       name: demo-fintech-{{stage}}
