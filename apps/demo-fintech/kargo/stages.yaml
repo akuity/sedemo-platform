@@ -425,10 +425,9 @@ spec:
   promotionTemplate:
     spec:
       steps:
-      # Rollbacks skip the form and redeploy the last good Freight.
+      # Rollbacks show this form too: choose "succeed" to finish the rollback.
       - uses: get-user-input
         as: outcome
-        if: ${{ !(ctx.meta?.promotion?.rollback ?? false) }}
         config:
           display: >-
             Deploy ${{ ctx.targetFreight.alias }}. Choose "fail" to simulate a bad
