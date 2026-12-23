@@ -1,8 +1,7 @@
 name: Progressive Delivery Verify
 run-name: Verify ${{ inputs.release }} in ${{ inputs.stage }}
 
-# Dispatched by the staging stage of the progressive-delivery Kargo project,
-# which waits for the result.
+# Dispatched by the staging stage of the progressive-delivery Kargo project.
 on:
   workflow_dispatch:
     inputs:

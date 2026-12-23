@@ -1,6 +1,4 @@
--- Demo driver table: each demo run generates a new timestamped migration that
--- inserts a row here (scripts/new-migration.sh), so the migration beat
--- is repeatable forever without resetting schemas or reverting commits.
+-- scripts/new-migration.sh adds a row here for each demo.
 CREATE TABLE release_notes (
     id         SERIAL PRIMARY KEY,
     note       TEXT        NOT NULL,

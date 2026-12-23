@@ -1,4 +1,3 @@
-# Same rollback as prod-auto-rollback, with a database behind it.
 strategy: deployment
 loadgen:
   enabled: true

@@ -1,5 +1,3 @@
-# Kargo decides: everything ships at once, and a failed verification
-# re-promotes the last good Freight.
 strategy: deployment
 loadgen:
   enabled: true

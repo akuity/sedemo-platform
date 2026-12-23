@@ -31,9 +31,7 @@ spec:
   - stageSelector:
       name: dev
     autoPromotionEnabled: true
-  # When a promotion or its verification fails, Kargo re-promotes the last good
-  # Freight. {} turns on every trigger. prod-canary has no autoRollback on
-  # purpose: there Argo Rollouts does the recovery.
+  # {} enables every rollback trigger. prod-canary recovers through Argo Rollouts.
   - stageSelector:
       name: prod-auto-rollback
     autoPromotionEnabled: false

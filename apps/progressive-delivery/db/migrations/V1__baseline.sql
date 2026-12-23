@@ -1,5 +1,3 @@
--- Baseline schema. Flyway records each applied migration in
--- flyway_schema_history, browse it with psql (see README).
 CREATE TABLE customers (
     id         SERIAL PRIMARY KEY,
     name       TEXT        NOT NULL,

@@ -1,11 +1,4 @@
-# dev -> staging -> three prod lanes that take the same Freight:
-#   prod-canary         Argo Rollouts shifts traffic and aborts on errors
-#   prod-auto-rollback  Kargo verifies and re-promotes the last good Freight
-#   prod-database       the same rollback, with a schema change in the release
-#
-# The lanes are independent, so one left broken doesn't block the others.
-# Every stage runs on the sedemo-primary shard, where Flyway can reach Postgres
-# and the error-rate check can reach Prometheus.
+# All stages use the sedemo-primary shard to reach Postgres and Prometheus.
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
@@ -58,7 +51,7 @@ spec:
   promotionTemplate:
     spec:
       steps:
-      # Lets the presenter show the gate stopping a release without a code change.
+      # Lets the presenter show the gate blocking a release.
       - uses: get-user-input
         as: input
         config:
@@ -100,8 +93,7 @@ spec:
     - name: release
       value: ${{ split(imageFrom('ghcr.io/akuity/sedemo-monorepo-rollouts-app').Tag, '-')[0] }}-${{ commitFrom('https://github.com/akuity/sedemo-platform').ID[0:7] }}
 ---
-# No verification or autoRollback here: the canary's own analysis decides. An
-# aborted canary leaves the app Degraded while the old version keeps serving.
+# The canary's own analysis decides, so there is no verification here.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:

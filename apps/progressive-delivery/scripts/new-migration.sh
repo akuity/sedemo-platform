@@ -1,21 +1,9 @@
 #!/usr/bin/env bash
-# Generates a fresh, timestamp-versioned Flyway migration so every demo run is
-# repeatable without resetting databases or reverting commits.
+# Creates a new migration. Commit and push to main to create Freight.
 #
-#   ./new-migration.sh "Enabled loyalty tier for gold customers"
-#       -> V<UTC timestamp>__demo_release_note.sql inserting a release_notes row
-#
-#   ./new-migration.sh --bad
-#       -> V<UTC timestamp>__demo_bad_migration.sql referencing a table that
-#          does not exist; the flyway-migrate step fails and the promotion
-#          fails with it in dev, so the Freight never goes further
-#
-#   ./new-migration.sh --fix
-#       -> rewrites every *__demo_bad_migration.sql in db/migrations into a
-#          valid release_notes insert. Fix-forward: a failed migration was
-#          never recorded by Flyway, so its file can be edited freely.
-#
-# Commit and push the result to main; the Warehouse mints new Freight from it.
+#   ./new-migration.sh "note"   adds a release_notes row
+#   ./new-migration.sh --bad    fails in dev
+#   ./new-migration.sh --fix    repairs the --bad one
 set -euo pipefail
 
 MIGRATIONS_DIR="$(cd "$(dirname "$0")/../db/migrations" && pwd)"

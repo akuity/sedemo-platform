@@ -1,5 +1,4 @@
-# Per-stage settings live in ../env/<stage>.yaml, release settings in
-# ../release.yaml. Kargo sets image.tag, stage and release.id when it renders.
+# Kargo sets image.tag, stage and release.id.
 image:
   repository: ghcr.io/akuity/sedemo-monorepo-rollouts-app
   tag: latest
@@ -7,21 +6,19 @@ image:
 stage: dev
 
 release:
-  # Unique per Freight. The app reports it at /env, so checks can tell that the
-  # version that just shipped is the one answering.
+  # Unique per Freight, reported by the app at /env.
   id: local
   color: blue
   faulty: false
 
-# "deployment": all at once. "canary": Argo Rollouts shifts traffic in steps.
+# deployment or canary
 strategy: deployment
 replicaCount: 1
 
-# App host is <hostPrefix>-<stage>.<rootDomain>.
+# Host: <hostPrefix>-<stage>.<rootDomain>
 hostPrefix: progressive-delivery
 rootDomain: akpdemoapps.link
 
-# Steady traffic for the stages that measure error rate.
 loadgen:
   enabled: false
   # Seconds between batches of 10 requests.

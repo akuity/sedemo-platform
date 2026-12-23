@@ -1,5 +1,4 @@
-# The one promotion task every stage uses. Everything is read at the Freight's
-# commit, never the head of main, so a rollback renders exactly what ran before.
+# Reads everything at the Freight's commit, so a rollback renders what ran before.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: PromotionTask
 metadata:
@@ -13,11 +12,9 @@ spec:
     value: ghcr.io/akuity/sedemo-monorepo-rollouts-app
   - name: appPath
     value: ./src/apps/progressive-delivery
-  # "true" for stages with a database: runs the migrations before the deploy.
   - name: database
     value: "false"
-  # Unique per Freight: build number + commit, e.g. 50-1a2b3c4. The smoke-test
-  # args in stages.yaml build the same value.
+  # e.g. 50-1a2b3c4. Must match the smoke-test args in stages.yaml.
   - name: releaseID
     value: ${{ split(imageFrom(vars.imageRepo).Tag, '-')[0] }}-${{ commitFrom(vars.repoURL).ID[0:7] }}
   steps:
@@ -39,16 +36,13 @@ spec:
         fromExpression: release.color
       - name: faulty
         fromExpression: release.faulty
-  # Name the Freight in dev, e.g. good-blue-50-1a2b3c4, so the right one is easy
-  # to pick in the UI.
+  # e.g. good-blue-50-1a2b3c4
   - uses: set-freight-alias
     if: ${{ success() && ctx.stage == 'dev' }}
     config:
       name: ${{ ctx.targetFreight.name }}
       alias: "${{ task.outputs.release.faulty ? 'bad' : 'good' }}-${{ task.outputs.release.color }}-${{ vars.releaseID }}"
-  # The schema changes before the app. Migrations only add things, so the
-  # previous app version still works after a rollback. When Kargo rolls back,
-  # this step runs again and has nothing to do.
+  # Migrations only add things, so the old app still works after a rollback.
   - uses: flyway-migrate
     as: migrate
     if: ${{ success() && vars.database == 'true' }}
@@ -100,8 +94,6 @@ spec:
         - repoURL: ${{ vars.repoURL }}
           desiredRevision: ${{ task.outputs['push'].commit }}
 ---
-# External CI gate: runs a GitHub Actions workflow against the deployed stage
-# and fails the promotion if it fails.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: PromotionTask
 metadata:
@@ -113,7 +105,6 @@ spec:
     value: https://github.com/akuity/sedemo-platform
   - name: imageRepo
     value: ghcr.io/akuity/sedemo-monorepo-rollouts-app
-  # pass, or fail to show the gate stopping a release.
   - name: result
     value: pass
   steps:
@@ -128,7 +119,6 @@ spec:
         release: ${{ split(imageFrom(vars.imageRepo).Tag, '-')[0] }}-${{ commitFrom(vars.repoURL).ID[0:7] }}
         result: ${{ vars.result }}
       timeout: 120
-  # Before the wait, so the run is one click away while the promotion is parked.
   - uses: compose-output
     as: links
     config:

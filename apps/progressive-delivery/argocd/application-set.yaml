@@ -1,6 +1,4 @@
-# The app, one Application per stage. Kargo renders manifests to the
-# rendered/progressive-delivery/<stage> branches, so an Application shows an
-# error until its stage has been promoted once.
+# Each app errors until its stage's first promotion creates the rendered branch.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
@@ -41,9 +39,8 @@ spec:
         syncOptions:
         - CreateNamespace=true
 ---
-# The databases, deployed straight from main and not promoted by Kargo. Postgres
-# has to exist before the first Flyway migration runs, and rolling back the app
-# must never touch it.
+# Not promoted by Kargo: Postgres must exist before the first migration, and
+# app rollbacks must not touch it.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:

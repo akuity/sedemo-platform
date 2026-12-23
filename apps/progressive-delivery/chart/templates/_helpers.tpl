@@ -26,8 +26,7 @@ spec:
     - name: COLOR
       value: {{ .Values.release.color | quote }}
     {{- if .Values.release.faulty }}
-    # Keep this at 50. The app returns a 500 when a random number is at or above
-    # ERROR_RATE, so other values do the opposite of what they say.
+    # Keep at 50: the app inverts this value, so 15 would mean 85% errors.
     - name: ERROR_RATE
       value: "50"
     {{- end }}

@@ -1,5 +1,3 @@
-# One Freight = app image + the commit holding the chart, stage settings,
-# release settings and migrations.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Warehouse
 metadata:
@@ -12,8 +10,7 @@ spec:
       repoURL: ghcr.io/akuity/sedemo-monorepo-rollouts-app
       discoveryLimit: 5
       imageSelectionStrategy: NewestBuild
-      # Normal builds only, e.g. 50-blue. The older hand-built "-bad" images are
-      # left out: bad releases come from release.yaml instead.
+      # Skips the old -bad images; bad releases come from release.yaml.
       allowTagsRegexes:
       - ^\d+-[a-z]+$
   - git:

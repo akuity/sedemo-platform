@@ -18,8 +18,6 @@ spec:
       trafficRouting:
         nginx:
           stableIngress: rollouts-app
-      # A failed analysis aborts the rollout and sends all traffic back to the
-      # stable version.
       steps:
       - setWeight: 20
       - analysis:
@@ -49,20 +47,18 @@ metadata:
 spec:
   metrics:
   - name: error-rate
-    # Longer than the 30s rate window, so the first sample only covers traffic
-    # at the current weight.
+    # Must exceed the 30s rate window.
     initialDelay: 40s
     interval: 10s
     count: 3
     failureLimit: 0
-    # No traffic gives an empty result, which is an error rather than a pass.
+    # No traffic counts as an error, not a pass.
     consecutiveErrorLimit: 12
     successCondition: result[0] < 5
     provider:
       prometheus:
         address: http://prometheus-server.prometheus.svc.cluster.local
-        # Percentage of 5xx across stable and canary together. A faulty release
-        # fails half its requests, so 20% of traffic shows up as about 10%.
+        # Stable and canary combined: a faulty release at 20% weight shows about 10%.
         query: |
           100 * (sum(rate(nginx_ingress_controller_requests{namespace="{{ .Release.Namespace }}",status=~"5.."}[30s])) or vector(0))
           / (sum(rate(nginx_ingress_controller_requests{namespace="{{ .Release.Namespace }}"}[30s])) > 0)

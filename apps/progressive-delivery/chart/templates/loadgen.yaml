@@ -1,8 +1,6 @@
 {{- if .Values.loadgen.enabled }}
-# Steady traffic through the public hostname, because the error-rate checks read
-# nginx ingress metrics. It must POST to /color: that is the only endpoint a
-# faulty release breaks. -p already means POST; adding -m POST makes ab exit
-# without sending anything.
+# Uses the public hostname because the error-rate checks read ingress metrics.
+# Only /color fails in a faulty release. -p implies POST; adding -m breaks ab.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

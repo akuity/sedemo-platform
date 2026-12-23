@@ -1,2 +1,1 @@
-# Functional checks only; no traffic-based checks here.
 strategy: deployment

@@ -1,6 +1,4 @@
-# Functional check for dev and staging: the app answers on its public URL and
-# reports the release and stage that were just promoted. It doesn't look at
-# error rates, so a faulty release gets through to prod.
+# Functional only, so a faulty release still reaches prod.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -16,8 +14,7 @@ spec:
     interval: 5s
     count: 3
     failureLimit: 1
-    # Connection errors and 503s are errors, not failures. Allow about 5
-    # minutes for the first deploy, when DNS and the certificate are new.
+    # About 5 minutes, for DNS and certificates on the first deploy.
     consecutiveErrorLimit: 60
     successCondition: result == '{{ args.release }}'
     provider:
@@ -38,8 +35,6 @@ spec:
         timeoutSeconds: 10
         jsonPath: '{$.stage}'
 ---
-# Error rate at the nginx ingress for the two rollback lanes. One bad sample
-# fails the verification, which triggers autoRollback.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -50,14 +45,12 @@ spec:
   - name: stage
   metrics:
   - name: error-rate
-    # Keep this above the 30s rate window. Otherwise the first sample still
-    # contains errors from the release being replaced, and a rollback would
-    # fail its own verification.
+    # Must exceed the 30s rate window, or a rollback fails on the old release's errors.
     initialDelay: 45s
     interval: 10s
     count: 4
     failureLimit: 0
-    # No traffic gives an empty result, which is an error rather than a pass.
+    # No traffic counts as an error, not a pass.
     consecutiveErrorLimit: 12
     successCondition: result[0] < 5
     provider:

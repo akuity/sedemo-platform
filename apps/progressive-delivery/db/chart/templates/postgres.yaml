@@ -1,13 +1,5 @@
-# Per-stage throwaway Postgres. The flyway-migrate promotion step owns the
-# schema; nothing here seeds tables.
-#
-# emptyDir on purpose: this cluster has no CSI driver / default StorageClass
-# (Prometheus also runs with persistence disabled), so a PVC would stay
-# Pending forever. Tradeoff: a db pod restart wipes the schema; re-promote the
-# stage's current Freight and Flyway rebuilds it from scratch.
-# Credentials come from the same AWS Secrets Manager key as the flyway-migrate
-# step (secrets/flyway-db-secret.yaml), so the two always match and nothing
-# sensitive lives in git. ESO materializes it as the db-credentials Secret.
+# The cluster has no storage driver, so data lives in an emptyDir and a pod
+# restart wipes it. Re-promote the stage's current Freight to rebuild the schema.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -28,19 +20,13 @@ spec:
     remoteRef:
       key: {{ .Values.db.secretKey }}
       property: password
-  # Bootstrap superuser password. Only this pod ever sees it; the flyway-db
-  # ExternalSecret deliberately does not map it.
+  # Superuser password, used only by this pod.
   - secretKey: admin-password
     remoteRef:
       key: {{ .Values.db.secretKey }}
       property: admin_password
 ---
-# The postgres image always makes POSTGRES_USER a superuser, so that account is
-# reserved for bootstrap and never leaves the pod. This init script (run once,
-# on the empty emptyDir, by the image entrypoint) creates the application role
-# Flyway uses as a plain login role that owns the database: enough for DDL in
-# the public schema (PG15+ grants it to the database owner), but no superuser,
-# so no COPY ... TO PROGRAM, no pg_authid, no server file access.
+# Flyway connects as a role that owns the database but isn't a superuser.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -55,8 +41,7 @@ data:
     ALTER DATABASE :"db" OWNER TO :"app_user";
     EOSQL
 ---
-# Only promotion step pods (flyway-migrate) need Postgres; nothing else in the
-# cluster, including this namespace's own app and loadgen, may connect.
+# Only promotion step pods may connect.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -96,10 +81,7 @@ spec:
     spec:
       containers:
       - name: postgres
-        # Chainguard's free tier publishes only :latest (currently PG 18), rebuilt
-        # daily with zero known CVEs; postgres:16-alpine ships a CVE-laden gosu.
-        # Same docker-entrypoint env contract and PGDATA as the official image.
-        # Untagged-latest means k8s defaults imagePullPolicy to Always.
+        # Chainguard's free tier only publishes :latest.
         image: cgr.dev/chainguard/postgres:latest
         ports:
         - containerPort: 5432
@@ -126,8 +108,7 @@ spec:
         volumeMounts:
         - name: data
           mountPath: /var/lib/postgresql/data
-        # Chainguard's entrypoint reads init scripts from here, not the
-        # official image's /docker-entrypoint-initdb.d.
+        # Chainguard's path, not the official image's /docker-entrypoint-initdb.d.
         - name: init
           mountPath: /var/lib/postgres/initdb
         readinessProbe:
