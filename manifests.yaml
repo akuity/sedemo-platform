@@ -1,0 +1,117 @@
+---
+# Source: progressive-delivery/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: rollouts-app
+spec:
+  ports:
+  - port: 80
+    targetPort: 8080
+  selector:
+    app: rollouts-app
+---
+# Source: progressive-delivery/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rollouts-app
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: rollouts-app
+  template:
+    metadata:
+      labels:
+        app: rollouts-app
+    spec:
+      containers:
+      - name: rollouts-app
+        image: "ghcr.io/akuity/sedemo-monorepo-rollouts-app:50-blue"
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+        env:
+        - name: STAGE
+          value: "prod-auto-rollback"
+        - name: SEMVER
+          value: "50-18385a8"
+        - name: NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: COLOR
+          value: "blue"
+        readinessProbe:
+          httpGet:
+            path: /env
+            port: 8080
+          periodSeconds: 3
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            memory: 128Mi
+---
+# Source: progressive-delivery/templates/loadgen.yaml
+# Uses the public hostname because the error-rate checks read ingress metrics.
+# Only /color fails in a faulty release. -p implies POST; adding -m breaks ab.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: loadgen
+  template:
+    metadata:
+      labels:
+        app: loadgen
+    spec:
+      containers:
+      - name: loadgen
+        image: httpd:2.4-alpine
+        command:
+        - /bin/sh
+        - -c
+        - |
+          while true; do
+            ab -n10 -p /dev/null -T application/json "https://progressive-delivery-prod-auto-rollback.akpdemoapps.link/color" >/dev/null 2>&1
+            sleep 5
+          done
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 32Mi
+---
+# Source: progressive-delivery/templates/service.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rollouts-app
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+    - "progressive-delivery-prod-auto-rollback.akpdemoapps.link"
+    secretName: tls-rollouts-app
+  rules:
+  - host: "progressive-delivery-prod-auto-rollback.akpdemoapps.link"
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: rollouts-app
+            port:
+              number: 80
