@@ -51,39 +51,11 @@ spec:
   promotionTemplate:
     spec:
       steps:
-      # Lets the presenter show the gate blocking a release.
-      - uses: get-user-input
-        as: input
-        config:
-          display: >-
-            After the deploy, GitHub Actions checks staging. Choose how that
-            check should end.
-          schema:
-            type: object
-            additionalProperties: false
-            required:
-            - result
-            properties:
-              result:
-                type: string
-                title: GitHub Actions result
-                description: >-
-                  pass runs the real check. fail makes the workflow fail, so
-                  this Freight can't reach prod.
-                enum:
-                - pass
-                - fail
-                default: pass
       - task:
           name: promote
         vars:
         - name: database
           value: "true"
-      - task:
-          name: github-actions-check
-        vars:
-        - name: result
-          value: ${{ outputs.input.values.result }}
   verification:
     analysisTemplates:
     - name: smoke-test

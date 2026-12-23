@@ -9,7 +9,7 @@ The same release goes to three prod lanes, and each lane handles a bad version i
 ```
 Warehouse (image + chart + release settings + migrations, one Freight)
   → dev       auto    Flyway · deploy · smoke test
-  → staging   manual  Flyway · deploy · GitHub Actions check · smoke test
+  → staging   manual  Flyway · deploy · smoke test
       ├→ prod-canary         manual  Argo Rollouts: 20% → 50% → 100%, aborts on errors
       ├→ prod-auto-rollback  manual  full deploy · error-rate check · Kargo rolls back
       └→ prod-database       manual  Flyway · full deploy · same check and rollback
@@ -32,7 +32,7 @@ Dev and staging only run functional checks. A faulty release passes them and bre
 ## Talk track
 
 1. **One Freight.** Open a Freight: the image, the config and the migrations move together.
-2. **Staging gate.** Promote to staging and choose `pass` in the form. Open the GitHub Actions link from the promotion. To show the gate stopping a release, choose `fail`: the promotion fails and that Freight can't go to prod.
+2. **Staging.** Promote to staging. The smoke test confirms the new release is the one answering, and only then can the Freight go to prod.
 3. **Canary.** Promote `bad-*` to `prod-canary`. Open the Rollout in Argo CD and the app next to it: 20% of requests go to the new color, some of them fail, and the rollout aborts. The old version never stopped serving.
 4. **Automatic rollback.** Promote `bad-*` to `prod-auto-rollback`. The whole app changes color, the error rate jumps, verification fails, and a new promotion of the last good Freight appears on its own.
 5. **Rollback with a database.** Promote a `bad-*` Freight that carries a new migration to `prod-database`. The migration runs, the release fails verification, and Kargo rolls back. Open the Flyway step in the rollback promotion: it had nothing to do. The new row is still in the database, and the old version runs fine against it.
@@ -85,5 +85,4 @@ kubectl -n progressive-delivery-{stage} exec -it deploy/db -- sh -c \
 - The sample app doesn't read the database. The lane shows the migration and the rollback, not a query.
 - The error slider in the app only affects requests from that browser tab, but those count toward the error rate. Leave it at 0.
 - Argo CD shows an error for a stage until its first promotion creates its `rendered/progressive-delivery/{stage}` branch.
-- The staging check runs `.github/workflows/progressive-delivery-verify.yaml` from `main`, so it works only after that file is merged.
 - The `rollouts-app` CI cleans up old image tags. If a Freight's image has been deleted, a rollback to it can fail; make a new `good` release instead.
