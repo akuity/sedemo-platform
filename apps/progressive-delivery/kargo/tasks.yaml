@@ -1,0 +1,145 @@
+# The one promotion task every stage uses. Everything is read at the Freight's
+# commit, never the head of main, so a rollback renders exactly what ran before.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: promote
+  namespace: progressive-delivery
+spec:
+  vars:
+  - name: repoURL
+    value: https://github.com/akuity/sedemo-platform
+  - name: imageRepo
+    value: ghcr.io/akuity/sedemo-monorepo-rollouts-app
+  - name: appPath
+    value: ./src/apps/progressive-delivery
+  # "true" for stages with a database: runs the migrations before the deploy.
+  - name: database
+    value: "false"
+  # Unique per Freight: build number + commit, e.g. 50-1a2b3c4. The smoke-test
+  # args in stages.yaml build the same value.
+  - name: releaseID
+    value: ${{ split(imageFrom(vars.imageRepo).Tag, '-')[0] }}-${{ commitFrom(vars.repoURL).ID[0:7] }}
+  steps:
+  - uses: git-clone
+    config:
+      repoURL: ${{ vars.repoURL }}
+      checkout:
+      - commit: ${{ commitFrom(vars.repoURL).ID }}
+        path: ./src
+      - branch: rendered/progressive-delivery/${{ ctx.stage }}
+        create: true
+        path: ./out
+  - uses: yaml-parse
+    as: release
+    config:
+      path: ${{ vars.appPath }}/release.yaml
+      outputs:
+      - name: color
+        fromExpression: release.color
+      - name: faulty
+        fromExpression: release.faulty
+  # Name the Freight in dev, e.g. good-blue-50-1a2b3c4, so the right one is easy
+  # to pick in the UI.
+  - uses: set-freight-alias
+    if: ${{ success() && ctx.stage == 'dev' }}
+    config:
+      name: ${{ ctx.targetFreight.name }}
+      alias: "${{ task.outputs.release.faulty ? 'bad' : 'good' }}-${{ task.outputs.release.color }}-${{ vars.releaseID }}"
+  # The schema changes before the app. Migrations only add things, so the
+  # previous app version still works after a rollback. When Kargo rolls back,
+  # this step runs again and has nothing to do.
+  - uses: flyway-migrate
+    as: migrate
+    if: ${{ success() && vars.database == 'true' }}
+    retry:
+      errorThreshold: 3
+      timeout: 5m0s
+    config:
+      url: jdbc:postgresql://db.progressive-delivery-${{ ctx.stage }}.svc.cluster.local:5432/appdb
+      # sharedSecret(), not secret(): see secrets/flyway-db-secret.yaml.
+      username: ${{ sharedSecret("flyway-db")["username"] }}
+      password: ${{ sharedSecret("flyway-db")["password"] }}
+      migrationsPath: src/apps/progressive-delivery/db/migrations
+  - uses: git-clear
+    config:
+      path: ./out
+  - uses: helm-template
+    config:
+      releaseName: progressive-delivery
+      namespace: progressive-delivery-${{ ctx.stage }}
+      path: ${{ vars.appPath }}/chart
+      valuesFiles:
+      - ${{ vars.appPath }}/release.yaml
+      - ${{ vars.appPath }}/env/${{ ctx.stage }}.yaml
+      setValues:
+      - key: image.tag
+        value: ${{ imageFrom(vars.imageRepo).Tag }}
+      - key: stage
+        value: ${{ ctx.stage }}
+      - key: release.id
+        value: ${{ vars.releaseID }}
+      outPath: ./out/manifests.yaml
+  - uses: git-commit
+    as: commit
+    config:
+      path: ./out
+      message: "${{ ctx.stage }}: release ${{ vars.releaseID }} [skip ci]"
+  - uses: git-push
+    as: push
+    retry:
+      errorThreshold: 3
+    config:
+      path: ./out
+      targetBranch: rendered/progressive-delivery/${{ ctx.stage }}
+  - uses: argocd-update
+    config:
+      apps:
+      - name: progressive-delivery-${{ ctx.stage }}
+        sources:
+        - repoURL: ${{ vars.repoURL }}
+          desiredRevision: ${{ task.outputs['push'].commit }}
+---
+# External CI gate: runs a GitHub Actions workflow against the deployed stage
+# and fails the promotion if it fails.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: github-actions-check
+  namespace: progressive-delivery
+spec:
+  vars:
+  - name: repoURL
+    value: https://github.com/akuity/sedemo-platform
+  - name: imageRepo
+    value: ghcr.io/akuity/sedemo-monorepo-rollouts-app
+  # pass, or fail to show the gate stopping a release.
+  - name: result
+    value: pass
+  steps:
+  - uses: gha-dispatch-workflow
+    as: dispatch
+    config:
+      repoURL: ${{ vars.repoURL }}
+      workflowFile: progressive-delivery-verify.yaml
+      ref: main
+      inputs:
+        stage: ${{ ctx.stage }}
+        release: ${{ split(imageFrom(vars.imageRepo).Tag, '-')[0] }}-${{ commitFrom(vars.repoURL).ID[0:7] }}
+        result: ${{ vars.result }}
+      timeout: 120
+  # Before the wait, so the run is one click away while the promotion is parked.
+  - uses: compose-output
+    as: links
+    config:
+      links:
+      - icon: faGithub
+        label: GitHub Actions run
+        tooltip: The workflow run this promotion is waiting for
+        url: ${{ vars.repoURL }}/actions/runs/${{ task.outputs.dispatch.runID }}
+  - uses: gha-wait-for-workflow
+    config:
+      repoURL: ${{ vars.repoURL }}
+      runID: ${{ task.outputs.dispatch.runID }}
+      expectedConclusion: success
+      pollInterval: 5s

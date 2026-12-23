@@ -1,0 +1,9 @@
+db:
+  name: appdb
+  # AWS Secrets Manager key, shared with the flyway-migrate step through
+  # secrets/flyway-db-secret.yaml. Never put credentials here: this repo is public.
+  secretKey: kargo-flyway-db
+  # Namespaces whose pods may reach Postgres. The Kargo agent on sedemo-primary
+  # runs the flyway-migrate step in this one.
+  allowedClientNamespaces:
+  - akuity

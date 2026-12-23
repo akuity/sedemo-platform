@@ -1,0 +1,184 @@
+# dev -> staging -> three prod lanes that take the same Freight:
+#   prod-canary         Argo Rollouts shifts traffic and aborts on errors
+#   prod-auto-rollback  Kargo verifies and re-promotes the last good Freight
+#   prod-database       the same rollback, with a schema change in the release
+#
+# The lanes are independent, so one left broken doesn't block the others.
+# Every stage runs on the sedemo-primary shard, where Flyway can reach Postgres
+# and the error-rate check can reach Prometheus.
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: dev
+  namespace: progressive-delivery
+  annotations:
+    kargo.akuity.io/color: green
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: progressive-delivery
+    sources:
+      direct: true
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: database
+          value: "true"
+  verification:
+    analysisTemplates:
+    - name: smoke-test
+    args:
+    - name: stage
+      value: dev
+    - name: release
+      value: ${{ split(imageFrom('ghcr.io/akuity/sedemo-monorepo-rollouts-app').Tag, '-')[0] }}-${{ commitFrom('https://github.com/akuity/sedemo-platform').ID[0:7] }}
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: staging
+  namespace: progressive-delivery
+  annotations:
+    kargo.akuity.io/color: amber
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: progressive-delivery
+    sources:
+      stages:
+      - dev
+  promotionTemplate:
+    spec:
+      steps:
+      # Lets the presenter show the gate stopping a release without a code change.
+      - uses: get-user-input
+        as: input
+        config:
+          display: >-
+            After the deploy, GitHub Actions checks staging. Choose how that
+            check should end.
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+            - result
+            properties:
+              result:
+                type: string
+                title: GitHub Actions result
+                description: >-
+                  pass runs the real check. fail makes the workflow fail, so
+                  this Freight can't reach prod.
+                enum:
+                - pass
+                - fail
+                default: pass
+      - task:
+          name: promote
+        vars:
+        - name: database
+          value: "true"
+      - task:
+          name: github-actions-check
+        vars:
+        - name: result
+          value: ${{ outputs.input.values.result }}
+  verification:
+    analysisTemplates:
+    - name: smoke-test
+    args:
+    - name: stage
+      value: staging
+    - name: release
+      value: ${{ split(imageFrom('ghcr.io/akuity/sedemo-monorepo-rollouts-app').Tag, '-')[0] }}-${{ commitFrom('https://github.com/akuity/sedemo-platform').ID[0:7] }}
+---
+# No verification or autoRollback here: the canary's own analysis decides. An
+# aborted canary leaves the app Degraded while the old version keeps serving.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod-canary
+  namespace: progressive-delivery
+  annotations:
+    kargo.akuity.io/color: violet
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: progressive-delivery
+    sources:
+      stages:
+      - staging
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod-auto-rollback
+  namespace: progressive-delivery
+  annotations:
+    kargo.akuity.io/color: violet
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: progressive-delivery
+    sources:
+      stages:
+      - staging
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+  verification:
+    analysisTemplates:
+    - name: error-rate
+    args:
+    - name: stage
+      value: prod-auto-rollback
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod-database
+  namespace: progressive-delivery
+  annotations:
+    kargo.akuity.io/color: violet
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: progressive-delivery
+    sources:
+      stages:
+      - staging
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: database
+          value: "true"
+  verification:
+    analysisTemplates:
+    - name: error-rate
+    args:
+    - name: stage
+      value: prod-database

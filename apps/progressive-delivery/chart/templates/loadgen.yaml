@@ -1,0 +1,37 @@
+{{- if .Values.loadgen.enabled }}
+# Steady traffic through the public hostname, because the error-rate checks read
+# nginx ingress metrics. It must POST to /color: that is the only endpoint a
+# faulty release breaks. -p already means POST; adding -m POST makes ab exit
+# without sending anything.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: loadgen
+  template:
+    metadata:
+      labels:
+        app: loadgen
+    spec:
+      containers:
+      - name: loadgen
+        image: httpd:2.4-alpine
+        command:
+        - /bin/sh
+        - -c
+        - |
+          while true; do
+            ab -n10 -p /dev/null -T application/json "https://{{ include "pd.host" . }}/color" >/dev/null 2>&1
+            sleep {{ .Values.loadgen.intervalSeconds }}
+          done
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 32Mi
+{{- end }}

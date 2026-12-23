@@ -1,0 +1,28 @@
+# One Freight = app image + the commit holding the chart, stage settings,
+# release settings and migrations.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: progressive-delivery
+  namespace: progressive-delivery
+spec:
+  interval: 2m0s
+  subscriptions:
+  - image:
+      repoURL: ghcr.io/akuity/sedemo-monorepo-rollouts-app
+      discoveryLimit: 5
+      imageSelectionStrategy: NewestBuild
+      # Normal builds only, e.g. 50-blue. The older hand-built "-bad" images are
+      # left out: bad releases come from release.yaml instead.
+      allowTagsRegexes:
+      - ^\d+-[a-z]+$
+  - git:
+      repoURL: https://github.com/akuity/sedemo-platform
+      commitSelectionStrategy: NewestFromBranch
+      branch: main
+      discoveryLimit: 10
+      includePaths:
+      - apps/progressive-delivery/chart
+      - apps/progressive-delivery/env
+      - apps/progressive-delivery/release.yaml
+      - apps/progressive-delivery/db/migrations

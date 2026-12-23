@@ -1,0 +1,7 @@
+# Argo Rollouts decides: traffic moves in steps and aborts on errors.
+strategy: canary
+replicaCount: 2
+loadgen:
+  enabled: true
+  # Heavier traffic than the other lanes, so 20% of it is enough to measure.
+  intervalSeconds: 1

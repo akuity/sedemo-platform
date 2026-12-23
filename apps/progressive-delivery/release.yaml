@@ -1,0 +1,9 @@
+# What this release ships. Change it with scripts/new-release.sh, then commit
+# and push to main: the Warehouse turns the commit into new Freight.
+release:
+  # Color shown in the app UI: red, orange, yellow, green, blue or purple.
+  color: blue
+  # true = about half of all requests to /color fail with a 500. The functional
+  # checks in dev and staging don't call /color, so the release only breaks
+  # under prod traffic.
+  faulty: false

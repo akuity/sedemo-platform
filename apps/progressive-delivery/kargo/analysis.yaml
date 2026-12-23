@@ -1,0 +1,68 @@
+# Functional check for dev and staging: the app answers on its public URL and
+# reports the release and stage that were just promoted. It doesn't look at
+# error rates, so a faulty release gets through to prod.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: smoke-test
+  namespace: progressive-delivery
+spec:
+  args:
+  - name: stage
+  - name: release
+  metrics:
+  - name: release
+    initialDelay: 5s
+    interval: 5s
+    count: 3
+    failureLimit: 1
+    # Connection errors and 503s are errors, not failures. Allow about 5
+    # minutes for the first deploy, when DNS and the certificate are new.
+    consecutiveErrorLimit: 60
+    successCondition: result == '{{ args.release }}'
+    provider:
+      web:
+        url: https://progressive-delivery-{{ args.stage }}.akpdemoapps.link/env
+        timeoutSeconds: 10
+        jsonPath: '{$.semver}'
+  - name: stage
+    initialDelay: 5s
+    interval: 5s
+    count: 3
+    failureLimit: 1
+    consecutiveErrorLimit: 60
+    successCondition: result == '{{ args.stage }}'
+    provider:
+      web:
+        url: https://progressive-delivery-{{ args.stage }}.akpdemoapps.link/env
+        timeoutSeconds: 10
+        jsonPath: '{$.stage}'
+---
+# Error rate at the nginx ingress for the two rollback lanes. One bad sample
+# fails the verification, which triggers autoRollback.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: error-rate
+  namespace: progressive-delivery
+spec:
+  args:
+  - name: stage
+  metrics:
+  - name: error-rate
+    # Keep this above the 30s rate window. Otherwise the first sample still
+    # contains errors from the release being replaced, and a rollback would
+    # fail its own verification.
+    initialDelay: 45s
+    interval: 10s
+    count: 4
+    failureLimit: 0
+    # No traffic gives an empty result, which is an error rather than a pass.
+    consecutiveErrorLimit: 12
+    successCondition: result[0] < 5
+    provider:
+      prometheus:
+        address: http://prometheus-server.prometheus.svc.cluster.local
+        query: |
+          100 * (sum(rate(nginx_ingress_controller_requests{namespace="progressive-delivery-{{ args.stage }}",status=~"5.."}[30s])) or vector(0))
+          / (sum(rate(nginx_ingress_controller_requests{namespace="progressive-delivery-{{ args.stage }}"}[30s])) > 0)

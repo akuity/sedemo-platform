@@ -1,0 +1,44 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: progressive-delivery
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: progressive-delivery
+  namespace: progressive-delivery
+spec:
+  stageLinks:
+  - title: App UI
+    description: The app running in this stage
+    url: 'https://progressive-delivery-{{ .stage.metadata.name }}.akpdemoapps.link'
+  - title: Argo CD
+    description: The Argo CD Application, including the Rollout for prod-canary
+    url: 'https://argo.akpdemoapps.link/applications/argocd/progressive-delivery-{{ .stage.metadata.name }}'
+  - title: Error Rate
+    description: Failed requests as a percentage of all requests
+    url: 'https://prometheus.akpdemoapps.link/graph?g0.tab=0&g0.range_input=15m&g0.expr={{ urlquery (printf "100 * (sum(rate(nginx_ingress_controller_requests{namespace=\"progressive-delivery-%s\",status=~\"5..\"}[30s])) or vector(0)) / sum(rate(nginx_ingress_controller_requests{namespace=\"progressive-delivery-%s\"}[30s]))" .stage.metadata.name .stage.metadata.name) }}'
+    if: stage.metadata.name startsWith "prod-"
+  freightLinks:
+  - title: Commit
+    description: The commit in this Freight, with its release settings and migrations
+    url: '{{ (index .freight.commits 0).repoURL }}/commit/{{ (index .freight.commits 0).id }}'
+    if: freight.commits != nil && len(freight.commits) > 0
+  promotionPolicies:
+  - stageSelector:
+      name: dev
+    autoPromotionEnabled: true
+  # When a promotion or its verification fails, Kargo re-promotes the last good
+  # Freight. {} turns on every trigger. prod-canary has no autoRollback on
+  # purpose: there Argo Rollouts does the recovery.
+  - stageSelector:
+      name: prod-auto-rollback
+    autoPromotionEnabled: false
+    autoRollback: {}
+  - stageSelector:
+      name: prod-database
+    autoPromotionEnabled: false
+    autoRollback: {}

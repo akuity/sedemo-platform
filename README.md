@@ -81,6 +81,12 @@ Per-PR Warehouses scope image discovery to `^pr-<N>-.+$` tags, preventing any cr
 
 **URLs:** `pr-{N}.ephemeral.akpdemoapps.link`
 
+### Progressive Delivery: Canary, Auto-Rollback and Databases
+
+[`apps/progressive-delivery`](/apps/progressive-delivery/) sends one release to three prod lanes that each handle a bad version differently: an Argo Rollouts canary that aborts, a Kargo automatic rollback, and the same rollback with a Flyway schema change in the release. It will replace `demo-rollouts`, `demo-auto-rollback` and `demo-db-rollback-routing`.
+
+**URLs:** `progressive-delivery-{stage}.akpdemoapps.link`
+
 ### Progressive Delivery with Argo Rollouts
 
 [`apps/demo-rollouts`](/apps/demo-rollouts/) demonstrates blue/green and canary delivery using Argo Rollouts with a fan-out pattern in Kargo to deploy to multiple prod regions concurrently. Staging uses a PR-based approval gate; prod uses Jira change management.
