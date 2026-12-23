@@ -1,0 +1,3 @@
+strategy: deployment
+loadgen:
+  enabled: true

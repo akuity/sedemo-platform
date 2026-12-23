@@ -1,0 +1,7 @@
+db:
+  name: appdb
+  # AWS Secrets Manager key, shared with secrets/flyway-db-secret.yaml.
+  secretKey: kargo-flyway-db
+  # Where the flyway-migrate step runs.
+  allowedClientNamespaces:
+  - akuity

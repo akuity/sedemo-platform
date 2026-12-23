@@ -1,0 +1,142 @@
+# The cluster has no storage driver, so data lives in an emptyDir and a pod
+# restart wipes it. Re-promote the stage's current Freight to rebuild the schema.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: db-credentials
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: aws-secretsmanager
+    kind: ClusterSecretStore
+  target:
+    name: db-credentials
+  data:
+  - secretKey: username
+    remoteRef:
+      key: {{ .Values.db.secretKey }}
+      property: username
+  - secretKey: password
+    remoteRef:
+      key: {{ .Values.db.secretKey }}
+      property: password
+  # Superuser password, used only by this pod.
+  - secretKey: admin-password
+    remoteRef:
+      key: {{ .Values.db.secretKey }}
+      property: admin_password
+---
+# Flyway connects as a role that owns the database but isn't a superuser.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: db-init
+data:
+  10-app-role.sh: |
+    docker_process_sql \
+      --set=app_user="$APP_DB_USER" \
+      --set=app_password="$APP_DB_PASSWORD" \
+      --set=db="$POSTGRES_DB" <<'EOSQL'
+    CREATE ROLE :"app_user" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_password';
+    ALTER DATABASE :"db" OWNER TO :"app_user";
+    EOSQL
+---
+# Only promotion step pods may connect.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db
+spec:
+  podSelector:
+    matchLabels:
+      app: db
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    {{- range .Values.db.allowedClientNamespaces }}
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: {{ . }}
+    {{- end }}
+    ports:
+    - protocol: TCP
+      port: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: db
+  template:
+    metadata:
+      labels:
+        app: db
+    spec:
+      containers:
+      - name: postgres
+        # Chainguard's free tier only publishes :latest.
+        image: cgr.dev/chainguard/postgres:latest
+        ports:
+        - containerPort: 5432
+        env:
+        - name: POSTGRES_DB
+          value: {{ .Values.db.name }}
+        - name: POSTGRES_USER
+          value: postgres
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: db-credentials
+              key: admin-password
+        - name: APP_DB_USER
+          valueFrom:
+            secretKeyRef:
+              name: db-credentials
+              key: username
+        - name: APP_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: db-credentials
+              key: password
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/postgresql/data
+        # Chainguard's path, not the official image's /docker-entrypoint-initdb.d.
+        - name: init
+          mountPath: /var/lib/postgres/initdb
+        readinessProbe:
+          exec:
+            command: [sh, -c, 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        resources:
+          requests:
+            cpu: 25m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+      volumes:
+      - name: data
+        emptyDir:
+          sizeLimit: 256Mi
+      - name: init
+        configMap:
+          name: db-init
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+spec:
+  ports:
+  - port: 5432
+    targetPort: 5432
+  selector:
+    app: db

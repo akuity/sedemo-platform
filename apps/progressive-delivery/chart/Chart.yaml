@@ -1,0 +1,5 @@
+apiVersion: v2
+name: progressive-delivery
+description: Rollouts demo app, deployed as a plain Deployment or an Argo Rollouts canary
+type: application
+version: 0.1.0

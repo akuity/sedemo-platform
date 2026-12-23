@@ -1,0 +1,148 @@
+# All stages use the sedemo-primary shard to reach Postgres and Prometheus.
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: dev
+  namespace: progressive-delivery
+  annotations:
+    kargo.akuity.io/color: green
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: progressive-delivery
+    sources:
+      direct: true
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: database
+          value: "true"
+  verification:
+    analysisTemplates:
+    - name: smoke-test
+    args:
+    - name: stage
+      value: dev
+    - name: release
+      value: ${{ split(imageFrom('ghcr.io/akuity/sedemo-monorepo-rollouts-app').Tag, '-')[0] }}-${{ commitFrom('https://github.com/akuity/sedemo-platform').ID[0:7] }}
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: staging
+  namespace: progressive-delivery
+  annotations:
+    kargo.akuity.io/color: amber
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: progressive-delivery
+    sources:
+      stages:
+      - dev
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: database
+          value: "true"
+  verification:
+    analysisTemplates:
+    - name: smoke-test
+    args:
+    - name: stage
+      value: staging
+    - name: release
+      value: ${{ split(imageFrom('ghcr.io/akuity/sedemo-monorepo-rollouts-app').Tag, '-')[0] }}-${{ commitFrom('https://github.com/akuity/sedemo-platform').ID[0:7] }}
+---
+# The canary's own analysis decides, so there is no verification here.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod-canary
+  namespace: progressive-delivery
+  annotations:
+    kargo.akuity.io/color: violet
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: progressive-delivery
+    sources:
+      stages:
+      - staging
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod-auto-rollback
+  namespace: progressive-delivery
+  annotations:
+    kargo.akuity.io/color: violet
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: progressive-delivery
+    sources:
+      stages:
+      - staging
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+  verification:
+    analysisTemplates:
+    - name: error-rate
+    args:
+    - name: stage
+      value: prod-auto-rollback
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod-database
+  namespace: progressive-delivery
+  annotations:
+    kargo.akuity.io/color: violet
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: progressive-delivery
+    sources:
+      stages:
+      - staging
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: database
+          value: "true"
+  verification:
+    analysisTemplates:
+    - name: error-rate
+    args:
+    - name: stage
+      value: prod-database

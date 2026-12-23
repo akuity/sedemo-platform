@@ -1,0 +1,65 @@
+{{- if eq .Values.strategy "canary" }}
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: rollouts-app
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: rollouts-app
+  template:
+    {{- include "pd.podTemplate" . | nindent 4 }}
+  strategy:
+    canary:
+      stableService: rollouts-app
+      canaryService: rollouts-app-canary
+      trafficRouting:
+        nginx:
+          stableIngress: rollouts-app
+      steps:
+      - setWeight: 20
+      - analysis:
+          templates:
+          - templateName: canary-error-rate
+      - setWeight: 50
+      - analysis:
+          templates:
+          - templateName: canary-error-rate
+      - setWeight: 100
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rollouts-app-canary
+spec:
+  ports:
+  - port: 80
+    targetPort: 8080
+  selector:
+    app: rollouts-app
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: canary-error-rate
+spec:
+  metrics:
+  - name: error-rate
+    # Must exceed the 30s rate window.
+    initialDelay: 40s
+    interval: 10s
+    count: 3
+    failureLimit: 0
+    # No traffic counts as an error, not a pass.
+    consecutiveErrorLimit: 12
+    successCondition: result[0] < 5
+    provider:
+      prometheus:
+        address: http://prometheus-server.prometheus.svc.cluster.local
+        # Stable and canary combined: a faulty release at 20% weight shows about 10%.
+        query: |
+          100 * (sum(rate(nginx_ingress_controller_requests{namespace="{{ .Release.Namespace }}",status=~"5.."}[30s])) or vector(0))
+          / (sum(rate(nginx_ingress_controller_requests{namespace="{{ .Release.Namespace }}"}[30s])) > 0)
+{{- end }}

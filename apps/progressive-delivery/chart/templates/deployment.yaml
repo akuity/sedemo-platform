@@ -1,0 +1,16 @@
+{{- if eq .Values.strategy "deployment" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rollouts-app
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: rollouts-app
+  template:
+    {{- include "pd.podTemplate" . | nindent 4 }}
+{{- else if ne .Values.strategy "canary" }}
+{{- fail (printf "strategy must be deployment or canary, got %q" .Values.strategy) }}
+{{- end }}

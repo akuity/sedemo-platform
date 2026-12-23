@@ -1,0 +1,6 @@
+strategy: canary
+replicaCount: 2
+loadgen:
+  enabled: true
+  # Enough traffic to measure a 20% canary.
+  intervalSeconds: 1

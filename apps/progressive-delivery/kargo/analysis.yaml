@@ -1,0 +1,61 @@
+# Functional only, so a faulty release still reaches prod.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: smoke-test
+  namespace: progressive-delivery
+spec:
+  args:
+  - name: stage
+  - name: release
+  metrics:
+  - name: release
+    initialDelay: 5s
+    interval: 5s
+    count: 3
+    failureLimit: 1
+    # About 5 minutes, for DNS and certificates on the first deploy.
+    consecutiveErrorLimit: 60
+    successCondition: result == '{{ args.release }}'
+    provider:
+      web:
+        url: https://progressive-delivery-{{ args.stage }}.akpdemoapps.link/env
+        timeoutSeconds: 10
+        jsonPath: '{$.semver}'
+  - name: stage
+    initialDelay: 5s
+    interval: 5s
+    count: 3
+    failureLimit: 1
+    consecutiveErrorLimit: 60
+    successCondition: result == '{{ args.stage }}'
+    provider:
+      web:
+        url: https://progressive-delivery-{{ args.stage }}.akpdemoapps.link/env
+        timeoutSeconds: 10
+        jsonPath: '{$.stage}'
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: error-rate
+  namespace: progressive-delivery
+spec:
+  args:
+  - name: stage
+  metrics:
+  - name: error-rate
+    # Must exceed the 30s rate window, or a rollback fails on the old release's errors.
+    initialDelay: 45s
+    interval: 10s
+    count: 4
+    failureLimit: 0
+    # No traffic counts as an error, not a pass.
+    consecutiveErrorLimit: 12
+    successCondition: result[0] < 5
+    provider:
+      prometheus:
+        address: http://prometheus-server.prometheus.svc.cluster.local
+        query: |
+          100 * (sum(rate(nginx_ingress_controller_requests{namespace="progressive-delivery-{{ args.stage }}",status=~"5.."}[30s])) or vector(0))
+          / (sum(rate(nginx_ingress_controller_requests{namespace="progressive-delivery-{{ args.stage }}"}[30s])) > 0)

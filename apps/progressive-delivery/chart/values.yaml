@@ -1,0 +1,25 @@
+# Kargo sets image.tag, stage and release.id.
+image:
+  repository: ghcr.io/akuity/sedemo-monorepo-rollouts-app
+  tag: latest
+
+stage: dev
+
+release:
+  # Unique per Freight, reported by the app at /env.
+  id: local
+  color: blue
+  faulty: false
+
+# deployment or canary
+strategy: deployment
+replicaCount: 1
+
+# Host: <hostPrefix>-<stage>.<rootDomain>
+hostPrefix: progressive-delivery
+rootDomain: akpdemoapps.link
+
+loadgen:
+  enabled: false
+  # Seconds between batches of 10 requests.
+  intervalSeconds: 5

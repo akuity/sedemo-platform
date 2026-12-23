@@ -1,0 +1,5 @@
+apiVersion: v2
+name: progressive-delivery-db
+description: Throwaway per-stage Postgres for the progressive-delivery demo
+type: application
+version: 0.1.0

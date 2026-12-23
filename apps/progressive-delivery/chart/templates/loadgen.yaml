@@ -1,0 +1,35 @@
+{{- if .Values.loadgen.enabled }}
+# Uses the public hostname because the error-rate checks read ingress metrics.
+# Only /color fails in a faulty release. -p implies POST; adding -m breaks ab.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadgen
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: loadgen
+  template:
+    metadata:
+      labels:
+        app: loadgen
+    spec:
+      containers:
+      - name: loadgen
+        image: httpd:2.4-alpine
+        command:
+        - /bin/sh
+        - -c
+        - |
+          while true; do
+            ab -n10 -p /dev/null -T application/json "https://{{ include "pd.host" . }}/color" >/dev/null 2>&1
+            sleep {{ .Values.loadgen.intervalSeconds }}
+          done
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 32Mi
+{{- end }}

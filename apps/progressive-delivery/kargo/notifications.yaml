@@ -1,0 +1,29 @@
+apiVersion: ee.kargo.akuity.io/v1alpha1
+kind: MessageChannel
+metadata:
+  name: kargo-notification
+  namespace: progressive-delivery
+spec:
+  secretRef:
+    # In the shared resources namespace.
+    name: slack-token
+  slack:
+    # kargo-notifications in Demo org
+    channelID: C0A8YDED6BU
+---
+kind: EventRouter
+apiVersion: ee.kargo.akuity.io/v1alpha1
+metadata:
+  name: promotion-status
+  namespace: progressive-delivery
+  annotations:
+    argocd.argoproj.io/sync-wave: "1" #after channel
+spec:
+  types:
+    - PromotionFailed
+    - PromotionErrored
+    - PromotionSucceeded
+    - PromotionCreated
+  channels:
+    - name: kargo-notification
+      kind: MessageChannel
