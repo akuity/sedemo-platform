@@ -27,12 +27,6 @@ spec:
       - branch: rendered/progressive-delivery/${{ ctx.stage }}
         create: true
         path: ./out
-  # 55-green-bad becomes bad-green-55-1a2b3c4
-  - uses: set-freight-alias
-    if: ${{ success() && ctx.stage == 'dev' }}
-    config:
-      name: ${{ ctx.targetFreight.name }}
-      alias: "${{ imageFrom(vars.imageRepo).Tag endsWith '-bad' ? 'bad' : 'good' }}-${{ split(imageFrom(vars.imageRepo).Tag, '-')[1] }}-${{ split(imageFrom(vars.imageRepo).Tag, '-')[0] }}-${{ commitFrom(vars.repoURL).ID[0:7] }}"
   # Migrations only add things, so the old app still works after a rollback.
   - uses: flyway-migrate
     as: migrate
