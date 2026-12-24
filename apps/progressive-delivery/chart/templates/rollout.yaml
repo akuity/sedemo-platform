@@ -58,7 +58,7 @@ spec:
     provider:
       prometheus:
         address: http://prometheus-server.prometheus.svc.cluster.local
-        # Stable and canary combined: a faulty release at 20% weight shows about 10%.
+        # Stable and canary combined: a bad image at 20% weight shows about 10%.
         query: |
           100 * (sum(rate(nginx_ingress_controller_requests{namespace="{{ .Release.Namespace }}",status=~"5.."}[30s])) or vector(0))
           / (sum(rate(nginx_ingress_controller_requests{namespace="{{ .Release.Namespace }}"}[30s])) > 0)

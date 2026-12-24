@@ -30,7 +30,7 @@ spec:
     - name: stage
       value: dev
     - name: release
-      value: ${{ split(imageFrom('ghcr.io/akuity/sedemo-monorepo-rollouts-app').Tag, '-')[0] }}-${{ commitFrom('https://github.com/akuity/sedemo-platform').ID[0:7] }}
+      value: ${{ imageFrom('ghcr.io/akuity/sedemo-monorepo-rollouts-app').Tag }}-${{ commitFrom('https://github.com/akuity/sedemo-platform').ID[0:7] }}
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
@@ -63,7 +63,7 @@ spec:
     - name: stage
       value: staging
     - name: release
-      value: ${{ split(imageFrom('ghcr.io/akuity/sedemo-monorepo-rollouts-app').Tag, '-')[0] }}-${{ commitFrom('https://github.com/akuity/sedemo-platform').ID[0:7] }}
+      value: ${{ imageFrom('ghcr.io/akuity/sedemo-monorepo-rollouts-app').Tag }}-${{ commitFrom('https://github.com/akuity/sedemo-platform').ID[0:7] }}
 ---
 # The canary's own analysis decides, so there is no verification here.
 apiVersion: kargo.akuity.io/v1alpha1

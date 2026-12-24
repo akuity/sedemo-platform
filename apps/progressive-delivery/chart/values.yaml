@@ -1,4 +1,4 @@
-# Kargo sets image.tag, stage and release.id.
+# Kargo sets image.tag, stage and release.id. The image sets the color and error rate.
 image:
   repository: ghcr.io/akuity/sedemo-monorepo-rollouts-app
   tag: latest
@@ -8,8 +8,6 @@ stage: dev
 release:
   # Unique per Freight, reported by the app at /env.
   id: local
-  color: blue
-  faulty: false
 
 # deployment or canary
 strategy: deployment

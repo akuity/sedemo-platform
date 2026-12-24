@@ -23,13 +23,6 @@ spec:
       valueFrom:
         fieldRef:
           fieldPath: metadata.namespace
-    - name: COLOR
-      value: {{ .Values.release.color | quote }}
-    {{- if .Values.release.faulty }}
-    # Keep at 50: the app inverts this value, so 15 would mean 85% errors.
-    - name: ERROR_RATE
-      value: "50"
-    {{- end }}
     readinessProbe:
       httpGet:
         path: /env
