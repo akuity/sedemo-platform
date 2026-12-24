@@ -25,7 +25,7 @@ spec:
 ---
 # Source: progressive-delivery/templates/loadgen.yaml
 # Uses the public hostname because the error-rate checks read ingress metrics.
-# Only /color fails in a faulty release. -p implies POST; adding -m breaks ab.
+# Only /color fails in a -bad image. -p implies POST; adding -m breaks ab.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -102,7 +102,7 @@ spec:
     provider:
       prometheus:
         address: http://prometheus-server.prometheus.svc.cluster.local
-        # Stable and canary combined: a faulty release at 20% weight shows about 10%.
+        # Stable and canary combined: a bad image at 20% weight shows about 10%.
         query: |
           100 * (sum(rate(nginx_ingress_controller_requests{namespace="progressive-delivery-prod-canary",status=~"5.."}[30s])) or vector(0))
           / (sum(rate(nginx_ingress_controller_requests{namespace="progressive-delivery-prod-canary"}[30s])) > 0)
@@ -125,7 +125,7 @@ spec:
     spec:
       containers:
       - name: rollouts-app
-        image: "ghcr.io/akuity/sedemo-monorepo-rollouts-app:50-blue"
+        image: "ghcr.io/akuity/sedemo-monorepo-rollouts-app:51-yellow"
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 8080
@@ -133,13 +133,11 @@ spec:
         - name: STAGE
           value: "prod-canary"
         - name: SEMVER
-          value: "50-18385a8"
+          value: "51-yellow-705a90b"
         - name: NAMESPACE
           valueFrom:
             fieldRef:
               fieldPath: metadata.namespace
-        - name: COLOR
-          value: "blue"
         readinessProbe:
           httpGet:
             path: /env
