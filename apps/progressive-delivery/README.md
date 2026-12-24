@@ -25,19 +25,19 @@ Dev and staging only run functional checks. A bad image passes them and breaks u
 
 ## Pre-demo checklist
 
-1. In the [Kargo project](https://kargo.akpdemoapps.link/project/progressive-delivery), find one `good-*` and one `bad-*` Freight that are both verified in staging. If one is missing, [make one](#making-releases).
-2. Promote the `good-*` Freight to each lane you plan to show, and wait for it to be healthy (and verified, for the two rollback lanes). A rollback needs a last good version to return to.
+1. In the [Kargo project](https://kargo.akpdemoapps.link/project/progressive-delivery), find one Freight with a good image (such as `51-yellow`) and one with a `-bad` image, both verified in staging. If one is missing, [make one](#making-releases).
+2. Promote the good Freight to each lane you plan to show, and wait for it to be healthy (and verified, for the two rollback lanes). A rollback needs a last good version to return to.
 3. For `prod-database`, check that the database still has its tables (see [Browse the database](#browse-the-database)). If they're gone, promote the current Freight again.
 
 ## Talk track
 
 1. **One Freight.** Open a Freight: the image, the chart and the migrations move together.
 2. **Staging.** Promote to staging. The smoke test confirms the new release is the one answering, and only then can the Freight go to prod.
-3. **Canary.** Promote `bad-*` to `prod-canary`. Open the Rollout in Argo CD and the app next to it: 20% of requests go to the new color, some of them fail, and the rollout aborts. The old version never stopped serving.
-4. **Automatic rollback.** Promote `bad-*` to `prod-auto-rollback`. The whole app changes color, the error rate jumps, verification fails, and a new promotion of the last good Freight appears on its own.
-5. **Rollback with a database.** Promote a `bad-*` Freight that carries a new migration to `prod-database`. The migration runs, the release fails verification, and Kargo rolls back. Open the Flyway step in the rollback promotion: it had nothing to do. The new row is still in the database, and the old version runs fine against it.
+3. **Canary.** Promote the bad Freight to `prod-canary`. Open the Rollout in Argo CD and the app next to it: 20% of requests go to the new color, some of them fail, and the rollout aborts. The old version never stopped serving.
+4. **Automatic rollback.** Promote the bad Freight to `prod-auto-rollback`. The whole app changes color, the error rate jumps, verification fails, and a new promotion of the last good Freight appears on its own.
+5. **Rollback with a database.** Promote a bad Freight that carries a new migration to `prod-database`. The migration runs, the release fails verification, and Kargo rolls back. Open the Flyway step in the rollback promotion: it had nothing to do. The new row is still in the database, and the old version runs fine against it.
 
-**After the canary beat**, the app stays Degraded until you promote the `good-*` Freight again. The other lanes are unaffected.
+**After the canary beat**, the app stays Degraded until you promote the good Freight again. The other lanes are unaffected.
 
 ### Optional: a migration that fails
 
@@ -55,7 +55,7 @@ The image decides the color and whether the release is bad. The tag says which: 
 gh workflow run publish-rollouts-app.yml -R akuity/sedemo-monorepo -f color=green -f bad=true
 ```
 
-Once the image is pushed, Freight appears within a few minutes and deploys to dev, with a name like `bad-green-55-1a2b3c4`. Promote it to staging to make it available to the lanes.
+Once the image is pushed, Freight appears within a few minutes and deploys to dev. Kargo gives it a random name, so look for the image tag. Promote it to staging to make it available to the lanes.
 
 **Add a schema change, for `prod-database`.** Run `./scripts/new-migration.sh "Shipped loyalty tiers"`, commit and push to `main`, then create Freight from that commit and a `-bad` image. A push on its own creates Freight with the newest image.
 
