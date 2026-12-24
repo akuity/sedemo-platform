@@ -29,7 +29,7 @@ spec:
     spec:
       containers:
       - name: rollouts-app
-        image: "ghcr.io/akuity/sedemo-monorepo-rollouts-app:50-blue"
+        image: "ghcr.io/akuity/sedemo-monorepo-rollouts-app:51-yellow"
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 8080
@@ -37,16 +37,11 @@ spec:
         - name: STAGE
           value: "staging"
         - name: SEMVER
-          value: "50-b07f39b"
+          value: "51-yellow-705a90b"
         - name: NAMESPACE
           valueFrom:
             fieldRef:
               fieldPath: metadata.namespace
-        - name: COLOR
-          value: "red"
-        # Keep at 50: the app inverts this value, so 15 would mean 85% errors.
-        - name: ERROR_RATE
-          value: "50"
         readinessProbe:
           httpGet:
             path: /env
