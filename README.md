@@ -83,17 +83,9 @@ Per-PR Warehouses scope image discovery to `^pr-<N>-.+$` tags, preventing any cr
 
 ### Progressive Delivery: Canary, Auto-Rollback and Databases
 
-[`apps/progressive-delivery`](/apps/progressive-delivery/) sends one release to three prod lanes that each handle a bad version differently: an Argo Rollouts canary that aborts, a Kargo automatic rollback, and the same rollback with a Flyway schema change in the release. It will replace `demo-rollouts`, `demo-auto-rollback` and `demo-db-rollback-routing`.
+[`apps/progressive-delivery`](/apps/progressive-delivery/) sends one release to three prod lanes that each handle a bad version differently: an Argo Rollouts canary that aborts, a Kargo automatic rollback, and the same rollback with a Flyway schema change in the release. The Flyway step is shared from [`kargo-shared/`](/kargo-shared/).
 
-**URLs:** `progressive-delivery-{stage}.akpdemoapps.link`
-
-### Progressive Delivery with Argo Rollouts
-
-[`apps/demo-rollouts`](/apps/demo-rollouts/) demonstrates blue/green and canary delivery using Argo Rollouts with a fan-out pattern in Kargo to deploy to multiple prod regions concurrently. Staging uses a PR-based approval gate; prod uses Jira change management.
-
-Prometheus monitors traffic for non-200 response codes (triggerable from the rollouts app UI) and feeds Rollouts analysis results.
-
-**URLs:** `demo-{stage}.akpdemoapps.link` · `prometheus.akpdemoapps.link`
+**URLs:** `progressive-delivery-{stage}.akpdemoapps.link` · `prometheus.akpdemoapps.link`
 
 ### Active-Active Multi-Region Deployment
 
@@ -120,12 +112,6 @@ Prometheus monitors traffic for non-200 response codes (triggerable from the rol
 ### Akuity Intelligence
 
 [`apps/demo-intelligence`](/apps/demo-intelligence/) demonstrates AI-powered incident response. An OOM or crashloop condition triggers an AI runbook that triages the incident, proposes remediation via Slack, waits for approval, applies the fix, and resolves the incident automatically.
-
-### Database Migrations, Auto-Rollback, and Freight Routing
-
-[`apps/demo-db-rollback-routing`](/apps/demo-db-rollback-routing/) combines three stories: Flyway schema migrations applied during promotion via an enterprise `CustomPromotionStep` (shared in [`kargo-shared/`](/kargo-shared/)), Kargo 1.11 automated rollbacks driven by Prometheus error-rate verification, and artifact routing patterns (separate main and PR-preview Warehouses, tag-based previews via a labeled-PR GitHub Action, honest auto-promotion queue behavior). Requires Kargo 1.11+.
-
-**URLs:** `dbr-{stage}.akpdemoapps.link` · `dbr-{stage}-schema.akpdemoapps.link`
 
 ### Vendor Helm Charts with Custom Values
 
