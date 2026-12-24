@@ -29,7 +29,7 @@ spec:
     spec:
       containers:
       - name: rollouts-app
-        image: "ghcr.io/akuity/sedemo-monorepo-rollouts-app:51-yellow"
+        image: "ghcr.io/akuity/sedemo-monorepo-rollouts-app:53-purple"
         imagePullPolicy: IfNotPresent
         ports:
         - containerPort: 8080
@@ -37,7 +37,7 @@ spec:
         - name: STAGE
           value: "staging"
         - name: SEMVER
-          value: "51-yellow-705a90b"
+          value: "53-purple-705a90b"
         - name: NAMESPACE
           valueFrom:
             fieldRef:
