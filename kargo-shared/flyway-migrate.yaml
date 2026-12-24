@@ -2,7 +2,7 @@
 #
 # Applies Flyway SQL migrations to a stage's database during promotion, so the
 # schema travels with the Freight instead of drifting on its own schedule.
-# Used by apps/demo-db-rollback-routing, reusable by any project.
+# Used by apps/progressive-delivery, reusable by any project.
 #
 # Design notes (these flags are what make the step safe under Kargo semantics):
 #   - `flyway repair` runs first. A failed non-transactional migration (e.g.

@@ -1,3 +1,0 @@
-stage: prod
-hostPrefix: dbr-prod
-replicaCount: 1

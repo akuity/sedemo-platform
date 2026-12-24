@@ -1,3 +1,0 @@
-stage: dev
-hostPrefix: dbr-dev
-replicaCount: 1
