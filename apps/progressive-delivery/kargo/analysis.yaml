@@ -1,4 +1,4 @@
-# Functional only, so a faulty release still reaches prod.
+# Functional only, so a bad image still reaches prod.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:

@@ -8,11 +8,11 @@ spec:
   subscriptions:
   - image:
       repoURL: ghcr.io/akuity/sedemo-monorepo-rollouts-app
-      discoveryLimit: 5
+      discoveryLimit: 10
       imageSelectionStrategy: NewestBuild
-      # Skips the old -bad images; bad releases come from release.yaml.
+      # e.g. 50-blue or 55-green-bad
       allowTagsRegexes:
-      - ^\d+-[a-z]+$
+      - ^\d+-[a-z]+(-bad)?$
   - git:
       repoURL: https://github.com/akuity/sedemo-platform
       commitSelectionStrategy: NewestFromBranch
@@ -21,5 +21,4 @@ spec:
       includePaths:
       - apps/progressive-delivery/chart
       - apps/progressive-delivery/env
-      - apps/progressive-delivery/release.yaml
       - apps/progressive-delivery/db/migrations

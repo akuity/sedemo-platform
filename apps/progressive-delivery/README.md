@@ -7,7 +7,7 @@ The same release goes to three prod lanes, and each lane handles a bad version i
 ## Pipeline
 
 ```
-Warehouse (image + chart + release settings + migrations, one Freight)
+Warehouse (image + chart + migrations, one Freight)
   → dev       auto    Flyway · deploy · smoke test
   → staging   manual  Flyway · deploy · smoke test
       ├→ prod-canary         manual  Argo Rollouts: 20% → 50% → 100%, aborts on errors
@@ -21,7 +21,7 @@ Warehouse (image + chart + release settings + migrations, one Freight)
 | `prod-auto-rollback` | A bad version is live, and Kargo puts the last good one back with no one stepping in. |
 | `prod-database` | The bad release included a schema change, and rolling back is still safe. |
 
-Dev and staging only run functional checks. A faulty release passes them and breaks under prod traffic, which is why the lanes exist.
+Dev and staging only run functional checks. A bad image passes them and breaks under prod traffic, which is why the lanes exist.
 
 ## Pre-demo checklist
 
@@ -31,7 +31,7 @@ Dev and staging only run functional checks. A faulty release passes them and bre
 
 ## Talk track
 
-1. **One Freight.** Open a Freight: the image, the config and the migrations move together.
+1. **One Freight.** Open a Freight: the image, the chart and the migrations move together.
 2. **Staging.** Promote to staging. The smoke test confirms the new release is the one answering, and only then can the Freight go to prod.
 3. **Canary.** Promote `bad-*` to `prod-canary`. Open the Rollout in Argo CD and the app next to it: 20% of requests go to the new color, some of them fail, and the rollout aborts. The old version never stopped serving.
 4. **Automatic rollback.** Promote `bad-*` to `prod-auto-rollback`. The whole app changes color, the error rate jumps, verification fails, and a new promotion of the last good Freight appears on its own.
@@ -45,18 +45,21 @@ Run `scripts/new-migration.sh --bad`, commit and push. The Flyway step fails the
 
 ## Making releases
 
-Run from this directory, then commit and push to `main`. New Freight appears within about two minutes, deploys to dev, and gets a name like `bad-red-50-1a2b3c4`. Promote it to staging to make it available to the lanes.
+The image decides the color and whether the release is bad. The tag says which: `50-blue` is good, `55-green-bad` is bad.
+
+**Use an image that already exists.** In Kargo, open the Warehouse, create Freight from the image tag you want and the newest commit, then promote it to dev and staging.
+
+**Build a new one.** Run [Publish new image](https://github.com/akuity/sedemo-monorepo/actions/workflows/publish-rollouts-app.yml) in `sedemo-monorepo` and pick a color and good or bad:
 
 ```bash
-./scripts/new-release.sh good green      # healthy
-./scripts/new-release.sh bad red         # about half of requests to /color fail
-
-# A bad release with a schema change, for prod-database:
-./scripts/new-migration.sh "Shipped loyalty tiers"
-./scripts/new-release.sh bad red
+gh workflow run publish-rollouts-app.yml -R akuity/sedemo-monorepo -f color=green -f bad=true
 ```
 
-Push good and bad releases separately and wait for the first Freight before pushing the second. Commits that land within one two-minute check become a single Freight. Finish on a `good` release so the newest Freight is healthy.
+Once the image is pushed, Freight appears within a few minutes and deploys to dev, with a name like `bad-green-55-1a2b3c4`. Promote it to staging to make it available to the lanes.
+
+**Add a schema change, for `prod-database`.** Run `./scripts/new-migration.sh "Shipped loyalty tiers"`, commit and push to `main`, then create Freight from that commit and a `-bad` image. A push on its own creates Freight with the newest image.
+
+Do this before the call, not during it. Finish on a good image so the newest Freight is healthy.
 
 ## Why the rollback is safe with a database
 
@@ -85,4 +88,5 @@ kubectl -n progressive-delivery-{stage} exec -it deploy/db -- sh -c \
 - The sample app doesn't read the database. The lane shows the migration and the rollback, not a query.
 - The error slider in the app only affects requests from that browser tab, but those count toward the error rate. Leave it at 0.
 - Argo CD shows an error for a stage until its first promotion creates its `rendered/progressive-delivery/{stage}` branch.
-- The `rollouts-app` CI cleans up old image tags. If a Freight's image has been deleted, a rollback to it can fail; make a new `good` release instead.
+- Each `rollouts-app` build deletes all but the newest five image tags. Keep a mix of good and bad: if a Freight's image has been deleted, a rollback to it can fail.
+- The `-bad` images numbered 53 to 56 fail only about 15% of requests, which `prod-canary` may not catch at 20% traffic. Build a new bad image for that lane.

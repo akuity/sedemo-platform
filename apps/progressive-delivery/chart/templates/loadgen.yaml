@@ -1,6 +1,6 @@
 {{- if .Values.loadgen.enabled }}
 # Uses the public hostname because the error-rate checks read ingress metrics.
-# Only /color fails in a faulty release. -p implies POST; adding -m breaks ab.
+# Only /color fails in a -bad image. -p implies POST; adding -m breaks ab.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

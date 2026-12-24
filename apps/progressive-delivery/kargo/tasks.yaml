@@ -14,9 +14,9 @@ spec:
     value: ./src/apps/progressive-delivery
   - name: database
     value: "false"
-  # e.g. 50-1a2b3c4. Must match the smoke-test args in stages.yaml.
+  # e.g. 50-blue-1a2b3c4. Must match the smoke-test args in stages.yaml.
   - name: releaseID
-    value: ${{ split(imageFrom(vars.imageRepo).Tag, '-')[0] }}-${{ commitFrom(vars.repoURL).ID[0:7] }}
+    value: ${{ imageFrom(vars.imageRepo).Tag }}-${{ commitFrom(vars.repoURL).ID[0:7] }}
   steps:
   - uses: git-clone
     config:
@@ -27,21 +27,12 @@ spec:
       - branch: rendered/progressive-delivery/${{ ctx.stage }}
         create: true
         path: ./out
-  - uses: yaml-parse
-    as: release
-    config:
-      path: ${{ vars.appPath }}/release.yaml
-      outputs:
-      - name: color
-        fromExpression: release.color
-      - name: faulty
-        fromExpression: release.faulty
-  # e.g. good-blue-50-1a2b3c4
+  # 55-green-bad becomes bad-green-55-1a2b3c4
   - uses: set-freight-alias
     if: ${{ success() && ctx.stage == 'dev' }}
     config:
       name: ${{ ctx.targetFreight.name }}
-      alias: "${{ task.outputs.release.faulty ? 'bad' : 'good' }}-${{ task.outputs.release.color }}-${{ vars.releaseID }}"
+      alias: "${{ imageFrom(vars.imageRepo).Tag endsWith '-bad' ? 'bad' : 'good' }}-${{ split(imageFrom(vars.imageRepo).Tag, '-')[1] }}-${{ split(imageFrom(vars.imageRepo).Tag, '-')[0] }}-${{ commitFrom(vars.repoURL).ID[0:7] }}"
   # Migrations only add things, so the old app still works after a rollback.
   - uses: flyway-migrate
     as: migrate
@@ -64,7 +55,6 @@ spec:
       namespace: progressive-delivery-${{ ctx.stage }}
       path: ${{ vars.appPath }}/chart
       valuesFiles:
-      - ${{ vars.appPath }}/release.yaml
       - ${{ vars.appPath }}/env/${{ ctx.stage }}.yaml
       setValues:
       - key: image.tag

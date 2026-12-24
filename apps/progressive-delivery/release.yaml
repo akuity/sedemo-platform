@@ -1,6 +1,0 @@
-# Set with scripts/new-release.sh.
-release:
-  # red, orange, yellow, green, blue or purple
-  color: green
-  # true = about half of requests to /color return a 500.
-  faulty: true
