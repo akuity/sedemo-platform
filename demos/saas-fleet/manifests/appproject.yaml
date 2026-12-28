@@ -9,7 +9,7 @@ metadata:
 spec:
   description: saas-fleet demo, one release train across SaaS and BYOC tiers
   sourceRepos:
-    - https://github.com/akuity/sedemo-platform
+    - ${REPO_URL}
     - sf-registry:5000/saas-fleet
   destinations:
     - {name: 'sf-*', namespace: saas-fleet}

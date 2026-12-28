@@ -55,7 +55,7 @@ spec:
                     env:
                       - {name: TIER, value: "{{args.tier}}"}
                       - {name: TIMEOUT, value: "{{args.timeout}}"}
-                      - {name: ARGOCD_SERVER, value: argo.akpdemoapps.link}
+                      - {name: ARGOCD_SERVER, value: ${ARGOCD_SERVER}}
                       - {name: ARGOCD_OPTS, value: --grpc-web}
                       - name: ARGOCD_AUTH_TOKEN
                         valueFrom:
@@ -104,7 +104,7 @@ spec:
                     env:
                       - {name: TIER, value: "{{args.tier}}"}
                       - {name: TIMEOUT, value: "{{args.timeout}}"}
-                      - {name: ARGOCD_SERVER, value: argo.akpdemoapps.link}
+                      - {name: ARGOCD_SERVER, value: ${ARGOCD_SERVER}}
                       - {name: ARGOCD_OPTS, value: --grpc-web}
                       - name: ARGOCD_AUTH_TOKEN
                         valueFrom:

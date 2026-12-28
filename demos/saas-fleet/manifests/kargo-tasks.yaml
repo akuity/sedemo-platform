@@ -11,7 +11,7 @@ spec:
   vars:
     - name: tier
     - name: repoURL
-      value: https://github.com/akuity/sedemo-platform
+      value: ${REPO_URL}
     - name: chart
       value: oci://sf-registry:5000/saas-fleet/saas-bootstrap
   steps:
@@ -21,7 +21,7 @@ spec:
         checkout:
           - commit: ${{ commitFrom(vars.repoURL).ID }}
             path: ./freight
-          - branch: feature/saas-fleet
+          - branch: ${GIT_BRANCH}
             path: ./out
     - uses: yaml-update
       config:

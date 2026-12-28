@@ -1,3 +1,4 @@
 charts/*/charts/
 charts/*/Chart.lock
 out/
+config.env

@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
 # The air-gapped customer, Hooli: one kind cluster that never reaches the
-# control plane. Called by 00-setup.sh; safe to re-run.
+# control plane, and an admin workstation beside it. Called by 00-setup.sh
+# (after signing.sh); safe to re-run.
 #
-#   1. Site registry sf-airgap-registry (the customer's JFrog) and containerd
-#      mirrors, so manifests keep their public image names.
+#   1. Site registry sf-airgap-registry (the customer's JFrog), with no port
+#      on the laptop, and containerd mirrors so manifests keep their public
+#      image names.
 #   2. Connected side: an Akuity cluster record with State Replication and NO
 #      saas-fleet labels (the ApplicationSet never targets it); its manifests
 #      are saved to out/, the "installer download".
-#   3. Agent images copied into the site registry (they arrive with the
-#      installer); the node pulls them through the mirror.
-#   4. The site goes air-gapped BEFORE the agent is applied: it never connects.
-#   5. Agent manifests, site-config.yaml, a generated argocd-secret and
-#      site-install.yaml (one root Application), applied inside the site.
-# Releases then arrive with ./bundle.sh <version> and ./import.sh.
+#   3. The admin workstation sf-airgap-admin (kubectl, oras, cosign; a
+#      kubeconfig for the site), then the air gap on for it and the site.
+#   4. Vendor side: the drive (out/usb) gets the install kit and the release
+#      Git currently approves, signed (usb.sh, bundle.sh).
+#   5. The drive is carried in (carry.sh) and the site installs and imports
+#      from it on the workstation (site.sh), never from the laptop.
+# Later releases: make import VERSION=x.y.z (bundle.sh, carry.sh, site.sh).
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"; OUT="${DIR}/out"; mkdir -p "${OUT}"
 # shellcheck source=lib.sh
@@ -22,10 +25,13 @@ k() { kubectl --context "$(kctx "${S}")" "$@"; }
 
 grep -qx "${S}" <<<"$(kind get clusters 2>/dev/null)" || kind create cluster --name "${S}" --wait 120s
 
-echo "== Site registry ${REG} and containerd mirrors"
+echo "== Site registry ${REG} (no laptop port) and containerd mirrors"
+# An older setup published it on the laptop: recreate it without the port.
+if [[ "$(docker inspect -f '{{len .HostConfig.PortBindings}}' "${REG}" 2>/dev/null || echo none)" =~ ^[1-9] ]]; then
+  docker rm -f "${REG}" >/dev/null; echo "  removed the old registry (it had a laptop port)"
+fi
 docker inspect "${REG}" >/dev/null 2>&1 \
-  || docker run -d --restart=always --name "${REG}" --network kind \
-       -p "127.0.0.1:${AIRGAP_REGISTRY_HOST_PORT}:5000" registry:2 >/dev/null
+  || docker run -d --restart=always --name "${REG}" --network kind registry:2 >/dev/null
 for up in docker.io quay.io ghcr.io gcr.io registry.k8s.io us-docker.pkg.dev; do
   server="https://${up}"; [[ "${up}" == docker.io ]] && server="https://registry-1.docker.io"
   docker exec "${NODE}" mkdir -p "/etc/containerd/certs.d/${up}"
@@ -50,37 +56,36 @@ echo "== Connected side: cluster record (State Replication, no labels) and manif
 retry 3 akuity argocd cluster create "${S}" "${CD[@]}" --upsert --state-replication=true >/dev/null
 akuity argocd cluster get-agent-manifests "${CD[@]}" "${S}" > "${OUT}/agent-${S}.yaml"
 
-echo "== Agent images into the site registry (they arrive with the installer)"
-# Listed into a variable first so a yq failure stops the script instead of
-# leaving the site without agent images (seen only as ImagePullBackOff).
-list="$( { yq -N '(select(.kind=="Deployment" or .kind=="StatefulSet") | .spec.template.spec | ((.initContainers // []) + .containers) | .[].image)' "${OUT}/agent-${S}.yaml"
-    yq -N '.. | select(has("image")) | .image' "${DIR}/airgap/netcheck.yaml"
-  } | sort -u)"
-mapfile -t images <<<"${list}"
-(( ${#images[@]} > 1 )) || { echo "no agent images found in ${OUT}/agent-${S}.yaml" >&2; exit 1; }
-PLAT="linux/$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')"
-for img in "${images[@]}"; do
-  # The mirror serves every upstream registry from the site registry's root:
-  # quay.io/akuity/agent -> sf-airgap-registry:5000/akuity/agent.
-  path="${img#*/}"
-  oras cp --platform "${PLAT}" "${img}" --to-plain-http "localhost:${AIRGAP_REGISTRY_HOST_PORT}/${path}" >/dev/null
-done
-echo "  ${#images[@]} images"
-
-echo "== Air gap on, before anything runs at the site"
-site_outage "${S}" airgap | sed 's/^/  /'
-
-echo "== Inside the site: agent, site config, root Application"
-k apply -f "${DIR}/airgap/netcheck.yaml" >/dev/null
-k apply -f "${OUT}/agent-${S}.yaml" >/dev/null
-k apply -f "${DIR}/airgap/site-config.yaml" >/dev/null
-if ! k -n akuity get secret argocd-secret >/dev/null 2>&1; then
-  # Generated at the site, never printed or committed.
-  k -n akuity create secret generic argocd-secret \
-    --from-literal=server.secretkey="$(openssl rand -base64 32)" --dry-run=client -o yaml \
-    | k label --local -f - app.kubernetes.io/part-of=argocd -o yaml | k apply -f - >/dev/null
+echo "== Admin workstation ${AIRGAP_ADMIN}"
+docker build -q -t "${WORKSTATION_IMAGE}" "${DIR}/airgap/workstation" >/dev/null
+# A rebuilt image means a new workstation: it pins the key again at install.
+if [[ "$(docker inspect -f '{{.Image}}' "${AIRGAP_ADMIN}" 2>/dev/null || true)" \
+      != "$(docker image inspect -f '{{.Id}}' "${WORKSTATION_IMAGE}")" ]]; then
+  docker rm -f "${AIRGAP_ADMIN}" >/dev/null 2>&1 || true
 fi
-k apply -f "${DIR}/airgap/site-install.yaml" >/dev/null
-k wait --for=condition=Ready pod/netcheck --timeout=180s >/dev/null
-echo "  done. Akuity lists ${S} as never connected; nothing reports back."
+docker inspect "${AIRGAP_ADMIN}" >/dev/null 2>&1 \
+  || docker run -d --restart=always --name "${AIRGAP_ADMIN}" --hostname hooli-admin \
+       --network kind --cap-add NET_ADMIN "${WORKSTATION_IMAGE}" >/dev/null
+kind get kubeconfig --internal --name "${S}" | admin sh -c 'mkdir -p /root/.kube && cat > /root/.kube/config'
+echo "  kubectl, oras, cosign; kubeconfig for ${S}"
+
+echo "== Air gap on (site and workstation), before anything runs at the site"
+"${DIR}/airgap-net.sh" airgap | sed 's/^/  /'
+
+echo "== Vendor side: install kit and the approved release on the drive"
+git -C "${DIR}" fetch -q origin "${GIT_BRANCH}"
+V="$(git -C "${DIR}" show "origin/${GIT_BRANCH}:demos/saas-fleet/airgap/hooli/Chart.yaml" | yq -r '.version')"
+"${DIR}/usb.sh" | sed 's/^/  /'
+# Approved before signing existed, or signed with another key: sign it now.
+rt cosign verify --key /out/keys/vendor.pub --rekor-threshold=0 --allow-http-registry \
+  --allow-insecure-registry "${RELEASE_REPO}/index:${V}" >/dev/null 2>&1 \
+  || "${DIR}/airgap-sign.sh" "${V}" | sed 's/^/  /'
+"${DIR}/bundle.sh" "${V}" | sed 's/^/  /'
+
+echo "== Carried in; installed and imported on the workstation"
+"${DIR}/carry.sh" | sed 's/^/  /'
+"${DIR}/site.sh" install | sed 's/^/  /'
+"${DIR}/site.sh" import "${V}" | sed 's/^/  /'
+admin kubectl wait --for=condition=Ready pod/netcheck --timeout=180s >/dev/null
+echo "  done: ${S} runs ${V}. Akuity lists it as never connected; nothing reports back."
 echo "  Local view: argocd admin dashboard -n akuity --kube-context $(kctx "${S}")"

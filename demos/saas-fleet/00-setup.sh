@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Build the saas-fleet demo: the chart registry, four laptop clusters
-# registered and labelled, the air-gapped site, the sf-hub Kargo shard, and
-# the Argo CD and Kargo resources on the shared instances. Safe to re-run:
+# registered and labelled, the sf-hub Kargo shard, the Argo CD and Kargo
+# resources on the shared instances, the vendor's release signing, and the
+# air-gapped site with its admin workstation. Safe to re-run:
 # existing clusters, agents, charts and the verify token are kept.
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
 source "${DIR}/lib.sh"
 require_kargo_demo
+"${DIR}/preflight.sh"
 
 echo "== Chart registry (${REGISTRY_NAME}) and the pinned releases"
 # The registry joins the kind docker network, which the first kind cluster
@@ -39,23 +41,21 @@ for name in sf-internal-1 sf-mt-shared-1 sf-st-acme sf-byoc-globex; do
   if [[ "${tier}" == byoc-egress ]]; then "${DIR}/byoc-firewall.sh" "${name}" on | sed 's/^/  /'; fi
 done
 
-echo "== Air-gapped customer ${AIRGAP_SITE} (never connects)"
-"${DIR}/airgap-setup.sh" | sed 's/^/  /'
-
 echo "== Self-hosted Kargo shard ${SHARD} on ${SHARD_CLUSTER}"
 retry 3 akuity kargo agent create "${SHARD}" "${KG[@]}" --upsert --self-hosted=true \
-  --akuity-argocd-name se-demo-iac --label saas-fleet=true >/dev/null
+  --akuity-argocd-name "${ARGOCD_INSTANCE}" --label saas-fleet=true >/dev/null
 akuity kargo agent get-manifests "${KG[@]}" "${SHARD}" \
   | kubectl --context "$(kctx "${SHARD_CLUSTER}")" apply -f - >/dev/null
 wait_healthy "kargo agent ${SHARD}" akuity kargo agent get "${KG[@]}" "${SHARD}"
 
 echo "== Argo CD: project, chart repository, ApplicationSet"
 for f in appproject chart-repo applicationset; do
-  retry 3 akuity argocd apply --organization-name demo --name se-demo-iac -f "${DIR}/manifests/${f}.yaml" >/dev/null
+  retry 3 akuity argocd apply --organization-name "${AKUITY_ORG}" --name "${ARGOCD_INSTANCE}" \
+    -f "$(rendered "${DIR}/manifests/${f}.yaml")" >/dev/null
 done
 
 echo "== Kargo: project first, then everything else"
-retry 3 kargo apply -f "${DIR}/manifests/kargo-project.yaml" >/dev/null
+retry 3 kargo apply -f "$(rendered "${DIR}/manifests/kargo-project.yaml")" >/dev/null
 for _ in $(seq 1 30); do
   [[ "$(kargo get project "${PROJECT}" -o json 2>/dev/null | jq -r '.status.conditions[]? | select(.type=="Ready") | .status')" == True ]] && break
   sleep 2
@@ -72,17 +72,26 @@ else
   # argocd prints the token on stderr: keep only the JWT, never echo it.
   tok="$(argo proj role create-token "${PROJECT}" verify --token-only 2>&1 \
     | grep -Eo '^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$' | head -1 || true)"
-  [[ -n "${tok}" ]] || { echo "  could not issue a verify token (see README: RBAC)" >&2; exit 1; }
+  [[ -n "${tok}" ]] || { echo "  could not issue a verify token: your Argo CD user needs to manage the saas-fleet project (README: Run it yourself)" >&2; exit 1; }
   kargo create generic-credentials --project "${PROJECT}" saas-fleet-argocd-verify \
     --description "Argo CD token for the saas-fleet verify role (tier-healthy)" \
     --set token="${tok}" >/dev/null
   unset tok; echo "  created"
 fi
 
-echo "== Kargo: Warehouse, verification template, Stages"
+# Before the Stages: byoc-airgap's promotion signs with this key, through a
+# custom step whose image must already be on the shard host.
+"${DIR}/signing.sh"
+
+echo "== Kargo: custom step, Warehouse, verification template, Stages"
 for f in "${DIR}"/manifests/kargo-*.yaml; do
   [[ "${f}" == */kargo-project.yaml ]] && continue
-  retry 3 kargo apply -f "${f}" >/dev/null
+  retry 3 kargo apply -f "$(rendered "${f}")" >/dev/null
 done
+
+# Last: the site's setup exports a signed release, which needs the key and
+# the release tools from signing.sh.
+echo "== Air-gapped customer ${AIRGAP_SITE} (never connects)"
+"${DIR}/airgap-setup.sh" | sed 's/^/  /'
 
 echo; echo "Setup done. Apps take about a minute to go Synced/Healthy: ./state.sh"

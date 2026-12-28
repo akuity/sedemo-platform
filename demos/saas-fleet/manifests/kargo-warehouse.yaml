@@ -15,8 +15,8 @@ spec:
         semverConstraint: ">=0.1.0"
         discoveryLimit: 5
     - git:
-        repoURL: https://github.com/akuity/sedemo-platform
-        branch: feature/saas-fleet
+        repoURL: ${REPO_URL}
+        branch: ${GIT_BRANCH}
         commitSelectionStrategy: NewestFromBranch
         includePaths: [demos/saas-fleet/values]
         discoveryLimit: 5

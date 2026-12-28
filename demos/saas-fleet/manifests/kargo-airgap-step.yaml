@@ -1,0 +1,24 @@
+# Akuity Kargo custom promotion step: the vendor's air-gap release, run inside
+# the byoc-airgap promotion on the self-hosted sf-hub shard. Packages the site
+# chart, copies it and its images into the release repo and cosign-signs each
+# one (airgap/release-tools/airgap-release.sh). The image is built locally and
+# loaded into sf-internal-1 by 00-setup.sh; it is never pulled.
+# Callers pass the signing key and its password through config, from Kargo
+# generic credentials:  key: ${{ secret("saas-fleet-signing-key").key }}
+apiVersion: ee.kargo.akuity.io/v1alpha1
+kind: CustomPromotionStep
+metadata:
+  name: saas-fleet-airgap-release
+spec:
+  image: sf-release-tools:demo
+  command:
+    - airgap-release.sh
+    - ${{ config.chartPath }}
+    - ${{ config.releaseRepo }}
+    - ${{ config.chartRepo }}
+  env:
+    - name: COSIGN_KEY
+      value: ${{ config.key }}
+    - name: COSIGN_PASSWORD
+      value: ${{ config.password }}
+  defaultTimeout: 10m
