@@ -131,10 +131,11 @@ manifests under `manifests/` are templates; setup renders them into
 
 **Steps:**
 
-1. Fork the repo, clone your fork, and push the demo branch to it if it is
-   not there already. Work from `demos/saas-fleet`.
+1. Fork the repo and clone your fork. Work from `demos/saas-fleet`. Kargo
+   commits promotions to `main` by default; set `GIT_BRANCH` to use another
+   branch (it must exist on your fork).
 2. Write your settings (this asks Akuity for the instance hostnames and id;
-   `REPO_URL` and `GIT_BRANCH` default to your clone's origin and branch):
+   `REPO_URL` defaults to your clone's origin, `GIT_BRANCH` to `main`):
 
    ```bash
    make login ONLY=akuity
