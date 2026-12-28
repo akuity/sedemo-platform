@@ -1,0 +1,28 @@
+# Cost backstop for the VM demo: once a day a Cloud Custodian CronJob looks for
+# instances tagged demo=deploy-anywhere-vm that have been up for 3 hours or more.
+# It ships in dry-run mode (see args in components/custodian/cronjob.yaml).
+#
+# Only this Application lives under components/declarations: app-of-components
+# applies everything there to the control plane, so the workload manifests are in
+# components/custodian.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: custodian
+  namespace: argocd
+spec:
+  project: components
+  source:
+    repoURL: https://github.com/akuity/sedemo-platform.git
+    targetRevision: main
+    path: components/custodian
+  destination:
+    name: sedemo-primary
+    namespace: custodian
+  syncPolicy:
+    automated:
+      prune: true
+      enabled: true
+      selfHeal: true
+    syncOptions:
+    - ServerSideApply=true
