@@ -1,7 +1,10 @@
-# The release train, in the vendor's waves: internal, multi-tenant,
-# single-tenant, then BYOC egress-only. Every Stage runs on the self-hosted
-# sf-hub shard and verifies with tier-healthy (all of the tier's apps Synced
-# and Healthy). Auto-promotion and auto-rollback live in the ProjectConfig.
+# The release train: internal is the gate. Once a release verifies there it
+# fans out to every customer tier at once: multi-tenant and single-tenant
+# promote automatically; BYOC egress-only and air-gapped are available
+# straight away but promoted by hand (the only difference is who owns the
+# hardware). Every Stage runs on the self-hosted sf-hub shard; all but
+# byoc-airgap verify with tier-healthy (all of the tier's apps Synced and
+# Healthy). Auto-promotion and auto-rollback live in the ProjectConfig.
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
@@ -50,7 +53,7 @@ spec:
   shard: sf-hub
   requestedFreight:
     - origin: {kind: Warehouse, name: bootstrap}
-      sources: {stages: [multi-tenant]}
+      sources: {stages: [internal]}
   promotionTemplate:
     spec:
       steps:
@@ -74,7 +77,7 @@ spec:
   shard: sf-hub
   requestedFreight:
     - origin: {kind: Warehouse, name: bootstrap}
-      sources: {stages: [single-tenant]}
+      sources: {stages: [internal]}
   promotionTemplate:
     spec:
       steps:
@@ -87,10 +90,11 @@ spec:
       - {name: errorRate, value: "false"}
 ---
 # Air-gapped customers: nothing reaches the site and nothing reports back, so
-# this Stage only records the decision. Promoting it commits the Freight's
-# versions into airgap/hooli; bundle.sh exports exactly that commit, and the
-# Freight history here is the record of what was shipped. No verification:
-# the vendor cannot see the site.
+# this Stage records the decision and produces the signed release. Promoting
+# it pins the Freight's versions in airgap/hooli, packages and signs the
+# release (custom step saas-fleet-airgap-release), then commits; bundle.sh
+# exports exactly that signed release, and the Freight history here is the
+# record of what was shipped. No verification: the vendor cannot see the site.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:
@@ -99,18 +103,20 @@ metadata:
   annotations:
     kargo.akuity.io/description: >-
       Air-gapped customers (Hooli). Manual promotion approves a release for
-      export: it pins the version in airgap/hooli, then the bundle is built
-      and carried in. No verification; the site never connects.
+      export: it pins the version in airgap/hooli, packages the site chart,
+      copies it and its images to the release repo and signs each one. The
+      signed release is then exported to a drive and carried in. No
+      verification; the site never connects.
 spec:
   shard: sf-hub
   requestedFreight:
     - origin: {kind: Warehouse, name: bootstrap}
-      sources: {stages: [byoc-egress]}
+      sources: {stages: [internal]}
   promotionTemplate:
     spec:
       vars:
         - name: repoURL
-          value: https://github.com/akuity/sedemo-platform
+          value: ${REPO_URL}
         - name: chart
           value: oci://sf-registry:5000/saas-fleet/saas-bootstrap
       steps:
@@ -120,7 +126,7 @@ spec:
             checkout:
               - commit: ${{ commitFrom(vars.repoURL).ID }}
                 path: ./freight
-              - branch: feature/saas-fleet
+              - branch: ${GIT_BRANCH}
                 path: ./out
         - uses: yaml-update
           config:
@@ -134,10 +140,21 @@ spec:
           config:
             inPath: ./freight/demos/saas-fleet/values/common.yaml
             outPath: ./out/demos/saas-fleet/airgap/hooli/release-values.yaml
+        # Package, copy into the release repo and cosign-sign (custom step,
+        # manifests/kargo-airgap-step.yaml). A failure fails the promotion
+        # before the commit: no release is approved unsigned.
+        - uses: saas-fleet-airgap-release
+          as: release
+          config:
+            chartPath: ./out/demos/saas-fleet/airgap/hooli
+            releaseRepo: sf-registry:5000/airgap
+            chartRepo: oci://sf-registry:5000/saas-fleet
+            key: ${{ secret("saas-fleet-signing-key").key }}
+            password: ${{ secret("saas-fleet-signing-key").password }}
         - uses: git-commit
           config:
             path: ./out
-            message: "saas-fleet byoc-airgap: approve ${{ chartFrom(vars.chart).Version }} for export (${{ ctx.targetFreight.alias }})"
+            message: "saas-fleet byoc-airgap: approve ${{ chartFrom(vars.chart).Version }} for export, ${{ outputs.release.artifacts }} artifacts signed (${{ ctx.targetFreight.alias }})"
         - uses: git-push
           config:
             path: ./out

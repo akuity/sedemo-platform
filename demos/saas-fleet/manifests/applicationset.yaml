@@ -30,8 +30,8 @@ spec:
     spec:
       project: saas-fleet
       source:
-        repoURL: https://github.com/akuity/sedemo-platform
-        targetRevision: feature/saas-fleet
+        repoURL: ${REPO_URL}
+        targetRevision: ${GIT_BRANCH}
         path: 'demos/saas-fleet/tiers/{{index .metadata.labels "saas-fleet/tier"}}'
         helm:
           releaseName: saas

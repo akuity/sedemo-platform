@@ -6,9 +6,10 @@ kind: Project
 metadata:
   name: saas-fleet
 ---
-# Waves: internal, multi-tenant and single-tenant follow on their own once
-# the tier before them has verified the Freight; BYOC egress-only waits for a
-# person, and so does every air-gapped export. Every tier rolls itself back
+# Fan-out: internal is the gate. Once it has verified the Freight,
+# multi-tenant and single-tenant promote on their own, in parallel; BYOC
+# egress-only and every air-gapped export can take it straight away but wait
+# for a person. Every tier rolls itself back
 # to its last verified Freight when a promotion or its verification fails.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: ProjectConfig

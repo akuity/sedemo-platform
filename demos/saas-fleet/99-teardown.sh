@@ -2,11 +2,13 @@
 # Remove the saas-fleet demo, and nothing else on the shared instances:
 # the Kargo project and the sf-hub agent, the ApplicationSet and every app in
 # the saas-fleet AppProject, the AppProject and its chart repository entry,
-# every sf-* cluster record and kind cluster, and the air-gapped site registry.
+# every sf-* cluster record and kind cluster, the air-gapped site registry and
+# workstation, the custom promotion step, and out/ (the drive among it).
 #
 #   ./99-teardown.sh              keep sf-registry (the product's release history;
-#                                 the tier pins in Git point into it)
-#   ./99-teardown.sh --registry   remove sf-registry too
+#                                 the tier pins in Git point into it) and the
+#                                 vendor key in out/keys that signed its releases
+#   ./99-teardown.sh --registry   remove sf-registry and the vendor key too
 #
 # Needs: akuity login, argocd login (SSO), kargo login to the demo instance.
 set -uo pipefail
@@ -43,7 +45,8 @@ if [[ "${state}" == present ]]; then
     exit 1
   fi
 fi
-echo "  gone"
+echo "  gone (with it, the signing and verify credentials)"
+kargo delete -f "${DIR}/manifests/kargo-airgap-step.yaml" >/dev/null 2>&1 && echo "  custom step saas-fleet-airgap-release deleted"
 akuity kargo agent delete "${KG[@]}" "${SHARD}" >/dev/null 2>&1 && echo "  agent ${SHARD} deleted"
 
 echo "== Argo CD: ApplicationSet, apps, project, chart repository"
@@ -66,12 +69,18 @@ done
 mapfile -t local_clusters < <(kind get clusters 2>/dev/null | grep '^sf-')
 for name in "${local_clusters[@]}"; do kind delete cluster --name "${name}" >/dev/null 2>&1 && echo "  ${name}: kind cluster deleted"; done
 
-echo "== Registries"
+echo "== Registries and the site workstation"
+docker rm -f "${AIRGAP_ADMIN}" >/dev/null 2>&1 && echo "  ${AIRGAP_ADMIN} removed"
 docker rm -f "${AIRGAP_REGISTRY}" >/dev/null 2>&1 && echo "  ${AIRGAP_REGISTRY} removed"
+docker rmi "${WORKSTATION_IMAGE}" "${RELEASE_TOOLS_IMAGE}" >/dev/null 2>&1 && echo "  images ${WORKSTATION_IMAGE}, ${RELEASE_TOOLS_IMAGE} removed"
 if [[ "${1:-}" == --registry ]]; then
   docker rm -f "${REGISTRY_NAME}" >/dev/null 2>&1 && echo "  ${REGISTRY_NAME} removed"
 else
   echo "  ${REGISTRY_NAME} kept (--registry removes it)"
 fi
-rm -rf "${DIR}/out"
+if [[ "${1:-}" == --registry ]]; then
+  rm -rf "${DIR}/out"
+else   # the key that signed the releases kept in sf-registry stays with them
+  find "${DIR}/out" -mindepth 1 -maxdepth 1 ! -name keys -exec rm -rf {} + 2>/dev/null
+fi
 echo "Teardown done."

@@ -13,7 +13,7 @@ assert_eq() {
 
 # app_field <app> <jq-path>: one field of an Argo CD Application.
 app_field() {
-  argocd --argocd-context "${ARGOCD_CONTEXT:-argo.akpdemoapps.link}" app get "$1" -o json 2>/dev/null \
+  argocd --argocd-context "${ARGOCD_CONTEXT:?source lib.sh first}" app get "$1" -o json 2>/dev/null \
     | jq -r "$2 // empty"
 }
 
@@ -21,7 +21,7 @@ app_field() {
 # generate now. `argocd appset generate -o json` prints a bare object for one
 # app and nothing for none, so slurp the stream before counting.
 appset_count() {
-  argocd --argocd-context "${ARGOCD_CONTEXT:-argo.akpdemoapps.link}" appset generate "$1" -o json 2>/dev/null \
+  argocd --argocd-context "${ARGOCD_CONTEXT:?source lib.sh first}" appset generate "$1" -o json 2>/dev/null \
     | jq -s '[.[] | if type == "array" then .[] else . end | select(. != null)] | length'
 }
 
