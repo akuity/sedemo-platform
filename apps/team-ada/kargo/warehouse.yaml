@@ -4,7 +4,8 @@
 #   akkoma-main     every commit on main: dev chart 0.0.0-main.<ts>.g<sha8>
 #                   pinning image main-<ts>-<sha8>.        -> dev -> release-semver
 #   akkoma-release  chart releases X.Y.Z (cut by the `release-semver` Stage) and the
-#                   Akkoma-version image (vX.Y.Z) each one pins.
+#                   image (vX.Y.Z-N: Akkoma version, image revision) each
+#                   one pins.
 #                                                          -> staging -> prod
 #
 # Freight never changes Warehouse, so a release is a *new* Freight in
@@ -56,12 +57,18 @@ spec:
       repoURL: oci://ghcr.io/adamancini/charts/akkoma
       # No prerelease part, so 0.0.0-main.* dev charts never match.
       semverConstraint: '>=0.6.0'
-  # The newest vX.Y.Z is the image the newest chart release pins: release.yml
-  # creates that tag before it pushes the chart. Releasing an *older* commit
-  # (older appVersion) under a newer chart version would break that pairing.
+  # The newest vX.Y.Z-N is the image the newest chart release pins:
+  # release.yml creates that tag before it pushes the chart, and gives any
+  # image that isn't the latest revision's a new revision. Releasing an
+  # *older* commit (older appVersion) under a newer chart version would break
+  # that pairing; staging's guard catches it.
+  #
+  # -N is a SemVer prerelease: revisions sort numerically among themselves
+  # (-10 after -2) but below the bare vX.Y.Z, so pre-revision tags are
+  # excluded, and the constraint's -0 admits prereleases at all.
   - image:
       repoURL: ghcr.io/adamancini/akkoma
       imageSelectionStrategy: SemVer
-      constraint: '>=3.0.0'
+      constraint: '>=3.0.0-0'
       allowTagsRegexes:
-      - '^v[0-9]+\.[0-9]+\.[0-9]+$'
+      - '^v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$'

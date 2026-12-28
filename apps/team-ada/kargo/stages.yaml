@@ -116,21 +116,10 @@ spec:
                 title: Release version
                 description: SemVer for the chart release, e.g. 0.9.0 or v0.9.0
                 pattern: "^v?[0-9]+\\.[0-9]+\\.[0-9]+$"
-              overwriteImageTag:
-                type: boolean
-                title: Overwrite image tag
-                description: >-
-                  Move the existing <appVersion> image tag to this build. Only
-                  for an image that changed without an Akkoma bump (e.g. an
-                  Alpine digest update); releases already pinning that tag
-                  will pull the new image.
-                default: false
       - uses: compose-output
         as: rel
         config:
           version: ${{ quote(trimPrefix(outputs.input.values.version, 'v')) }}
-          # GitHub workflow_dispatch inputs are strings.
-          overwrite: ${{ quote(string(outputs.input.values.overwriteImageTag ?? false)) }}
           # dev chart version is 0.0.0-main.<ts>.g<sha8>. quote(): an
           # all-digit sha would otherwise be turned into a number.
           sha: ${{ quote(split(chartFrom(vars.chart).Version, '.g')[1]) }}
@@ -152,10 +141,11 @@ spec:
             freight: ${{ ctx.targetFreight.name }}
             version: ${{ quote(outputs.rel.version) }}
             sha: ${{ quote(outputs.rel.sha) }}
-            overwriteImageTag: ${{ quote(outputs.rel.overwrite) }}
             respondedAt: ${{ quote(outputs.input.respondedAt) }}
       # release.yml enforces the packaging rules (version newer than the last
-      # release, write-once image tag, ...) and fails the run if one is broken.
+      # release, write-once image tags, ...) and fails the run if one is broken.
+      # A rebuilt image under the same Akkoma version gets the next image
+      # revision (<appVersion>-<n>); tags are never moved.
       - uses: gha-dispatch-workflow
         as: dispatch
         config:
@@ -165,7 +155,6 @@ spec:
           inputs:
             sha: ${{ quote(outputs.rel.sha) }}
             version: ${{ quote(outputs.rel.version) }}
-            overwrite-image-tag: ${{ quote(outputs.rel.overwrite) }}
           timeout: 120
       - uses: gha-wait-for-workflow
         config:
@@ -253,9 +242,10 @@ spec:
     args:
     - name: domain
       value: akkoma-staging.akpdemoapps.link
-    # Release images are tagged with the Akkoma version (vX.Y.Z).
+    # Release images are tagged <Akkoma version>-<image revision>
+    # (vX.Y.Z-N); nodeinfo reports the Akkoma version.
     - name: akkoma-version
-      value: ${{ quote(trimPrefix(imageFrom("ghcr.io/adamancini/akkoma").Tag, 'v')) }}
+      value: ${{ quote(split(trimPrefix(imageFrom("ghcr.io/adamancini/akkoma").Tag, 'v'), '-')[0]) }}
   promotionTemplate:
     spec:
       vars:
@@ -279,7 +269,7 @@ spec:
         value: https://github.com/akuity/sedemo-platform
       steps:
       # Guard: akkoma-release discovers the newest chart and the newest
-      # vX.Y.Z image independently, and release.yml tags the image just
+      # vX.Y.Z-N image independently, and release.yml tags the image just
       # before it pushes the chart. A discovery in between pairs the
       # *previous* chart with the *new* image. Catch that before opening a
       # ticket; the matching Freight follows on the next discovery.
@@ -292,19 +282,20 @@ spec:
         config:
           inPath: ./chart.tgz
           outPath: ./chart
+      # Release charts pin image.tag to the exact image revision they ship.
       - uses: yaml-parse
         as: chart-meta
         config:
-          path: ./chart/akkoma/Chart.yaml
+          path: ./chart/akkoma/values.yaml
           outputs:
-          - name: appVersion
-            fromExpression: appVersion
+          - name: imageTag
+            fromExpression: image.tag
       - uses: fail
-        if: ${{ outputs['chart-meta'].appVersion != vars.imageTag }}
+        if: ${{ outputs['chart-meta'].imageTag != vars.imageTag }}
         config:
           message: >-
-            Chart ${{ vars.chartVersion }} runs Akkoma
-            ${{ outputs['chart-meta'].appVersion }}, but this Freight pairs it
+            Chart ${{ vars.chartVersion }} pins image
+            ${{ outputs['chart-meta'].imageTag }}, but this Freight pairs it
             with image ${{ vars.imageTag }} -- it was discovered mid-release.
             Promote the newer Freight with the matching chart instead.
       # Name the release Freight after its chart version -- the SemVer entered
@@ -607,9 +598,10 @@ spec:
     args:
     - name: domain
       value: akkoma-prod.akpdemoapps.link
-    # Release images are tagged with the Akkoma version (vX.Y.Z).
+    # Release images are tagged <Akkoma version>-<image revision>
+    # (vX.Y.Z-N); nodeinfo reports the Akkoma version.
     - name: akkoma-version
-      value: ${{ quote(trimPrefix(imageFrom("ghcr.io/adamancini/akkoma").Tag, 'v')) }}
+      value: ${{ quote(split(trimPrefix(imageFrom("ghcr.io/adamancini/akkoma").Tag, 'v'), '-')[0]) }}
   promotionTemplate:
     spec:
       vars:
