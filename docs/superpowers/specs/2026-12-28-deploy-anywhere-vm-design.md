@@ -14,13 +14,15 @@ infrastructure, and it should cost close to nothing between demos.
 - The same story as today: dev, qa, sit, uat and prod, the same gates, automatic
   rollback in dev, two prod VMs replaced one at a time.
 - Runs only on shared accounts, clusters and secrets.
-- Asleep by default. One workflow wakes it, ready in about 10 minutes.
+- Asleep by default. An SE wakes it and puts it back to sleep from Kargo. Ready
+  in about 10 minutes.
 - One workflow destroys everything it created.
 
 ## Non-goals
 
 - Serverless and air gap.
-- New pipeline features, or autoscaling, load balancers and multi-region.
+- New pipeline features other than the `wake` and `sleep` Stages, or autoscaling,
+  load balancers and multi-region.
 - Changing `vm-demo` before its replacement passes a full dry run.
 
 ## Approaches
@@ -90,6 +92,24 @@ still find instances by tag.
 - **Destroy (manual):** asks for the demo name as confirmation, then removes
   every stage's instances and DNS records. AMIs stay unless asked for.
 
+**From Kargo.** The project has two extra Stages, `wake` and `sleep`, outside the
+dev-to-prod chain. Both are promoted by hand, never automatically.
+
+- Promoting to `wake` runs the wake workflow and waits for it to succeed.
+- Promoting to `sleep` stops all VMs at once and waits. A running deploy
+  finishes first, because of the per-stage lock.
+- Both take Freight from their own Warehouse, `power`, so an app release never
+  shows as being in `wake` or `sleep`. The same Freight is promoted every time.
+- Green on `wake` means the last wake worked, not that the VMs are awake now.
+  Promote `wake` before every demo.
+- If one is promoted while the other runs, the second waits, then takes effect.
+  Both end green, so the later one tells the real state. Two promoted at nearly
+  the same moment can leave stages mixed; promote the one you want again.
+- An immediate sleep during a verification can fail it. In dev that rolls back
+  the release and starts the dev VM again. Check that nothing is verifying first.
+
+Destroy stays in GitHub only, with its typed confirmation.
+
 **Releases that arrive while asleep.** dev and qa promote automatically, so a new
 image would hit stopped VMs and fail. Converge therefore starts its own stage's
 VMs first. The nightly sleep stops them again.
@@ -99,7 +119,8 @@ sleep waits for a running converge.
 
 ### Kargo
 
-Copied from `vm-demo` with new names. The prod Jira ticket keeps its richer
+Copied from `vm-demo` with new names, plus the `wake` and `sleep` Stages and the
+`power` Warehouse above. The prod Jira ticket keeps its richer
 release summary for now instead of using the shared `gate-jira` task from #239.
 
 ## Risks
@@ -125,7 +146,8 @@ go-ahead each time.
 
 - A full dry run passes: app release to prod, a bad build rolled back in dev,
   and a base-image release that replaces the prod VMs one at a time.
-- Wake from fully asleep reaches healthy in about 10 minutes.
+- An SE wakes the demo from fully asleep and stops it again, using only Kargo.
+  Wake reaches healthy in about 10 minutes.
 - A release that arrives while asleep reaches qa without help.
 - Destroy leaves no instances, volumes or DNS records with the demo tag.
 - The README has the story, talk track, pipeline diagram, URLs, pre-demo
