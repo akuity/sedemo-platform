@@ -1,0 +1,14 @@
+# Deploy pin template. The promotion copies this file to the rendered branch
+# and fills in the empty fields from the Freight; aws-converge.yml in
+# sedemo-vm-infra reads the rendered copy. Every key must exist here because
+# yaml-update only updates existing keys.
+stage: qa
+vm_count: 1
+app_version: ""
+artifact: ""
+base_template: ""
+ami_id: ""
+freight: ""
+app_revision: ""
+chart_commit: ""
+infra_commit: ""
