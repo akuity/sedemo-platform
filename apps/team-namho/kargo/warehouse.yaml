@@ -37,10 +37,18 @@ spec:
       # still in GHCR -- v1.0.0 points at a busybox-era commit. Without this
       # floor, SemVer selection would reach back and pick one. smol's Makefile
       # carries the same floor so `make tag` never proposes one either.
-      constraint: '>=2.0.0'
+      #
+      # The `-0` is load-bearing, not decoration: a bare '>=2.0.0' excludes
+      # every prerelease, and the deliberately-bad releases `make break` cuts
+      # are prereleases -- vX.Y.Z-broken-<stage>, named for the Stage they are
+      # expected to fail in. Without it they would never become Freight and
+      # the rollback demo would have nothing to promote.
+      constraint: '>=2.0.0-0'
       discoveryLimit: 10
       allowTagsRegexes:
-      - '^v[0-9]+\.[0-9]+\.[0-9]+$'
+      # A release, or a release sabotaged for one named Stage. Nothing else:
+      # the <sha> tags build.yml pushes are builds, not releases.
+      - '^v[0-9]+\.[0-9]+\.[0-9]+(-broken-[a-z0-9-]+)?$'
   - git:
       repoURL: https://github.com/akuity/sedemo-platform
       branch: main
