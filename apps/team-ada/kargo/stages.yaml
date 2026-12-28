@@ -298,7 +298,7 @@ spec:
           - name: imageTag
             fromExpression: image.tag
       - uses: fail
-        if: ${{ outputs['chart-meta'].imageTag != vars.imageTag }}
+        if: ${{ success() && outputs['chart-meta'].imageTag != vars.imageTag }}
         config:
           message: >-
             Chart ${{ vars.chartVersion }} pins image
@@ -318,9 +318,14 @@ spec:
           alias: v${{ vars.chartVersion }}
       # One ticket per release: skipped when this Freight already has one
       # (e.g. re-promoting it after an aborted promotion).
+      #
+      # A step with its own `if` runs even after an earlier step failed;
+      # only steps without one are skipped automatically. Every custom `if`
+      # here that must stop after a failure (the guard above, especially)
+      # starts with success() (which ignores continueOnError steps).
       - uses: jira
         as: create-release-ticket
-        if: ${{ freightMetadata(ctx.targetFreight.name)?.['jira-issue-key'] == nil }}
+        if: ${{ success() && freightMetadata(ctx.targetFreight.name)?.['jira-issue-key'] == nil }}
         config:
           credentials:
             sharedSecretName: jira-access-secret
@@ -489,7 +494,7 @@ spec:
       # status aren't errors and don't count.
       - uses: jira
         as: wait-for-qa-approval
-        if: ${{ outputs['qa-status'].fields.status.name != vars.releaseApprovedStatus }}
+        if: ${{ success() && outputs['qa-status'].fields.status.name != vars.releaseApprovedStatus }}
         retry:
           errorThreshold: 20
         config:
