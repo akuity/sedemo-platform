@@ -4,6 +4,6 @@
 # All travel through the same generator refresh, so a promotion lands as a
 # single rollout. Other Helm values live in values.yaml here and in
 # ../values.yaml.
-chartVersion: 0.0.0-main.20261228174027.g27ccdcac
-imageTag: main-20261228174027-27ccdcac
+chartVersion: 0.0.0-main.20261228180234.g37abfc90
+imageTag: main-20261228180234-37abfc90
 imageDigest: sha256:bc047db85a4e5c994e10907b31e686cefea4bfa3d4f8c5cde36b816414df4571
