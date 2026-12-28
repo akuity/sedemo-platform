@@ -1,0 +1,35 @@
+# Applied to the self-hosted Kargo agent (shard sf-hub) by 00-setup.sh with
+# `akuity kargo agent create --kustomization-path`. Akuity keeps it applied.
+#
+# Since Kargo v1.12.10 the controller uses plain HTTP only for loopback
+# addresses or for hosts in PLAIN_HTTP_CHART_REGISTRIES (chart value
+# controller.plainHTTPChartRegistries). Without it, the Warehouse cannot list
+# charts in the local plain-HTTP registry: "server gave HTTP response to HTTPS
+# client". The host must match the oci:// URL exactly, port included.
+# The pod annotation makes the controller restart when the list changes.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+patches:
+  - target:
+      kind: ConfigMap
+      name: kargo-controller-sf-hub
+    patch: |-
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: kargo-controller-sf-hub
+      data:
+        PLAIN_HTTP_CHART_REGISTRIES: "sf-registry:5000"
+  - target:
+      kind: Deployment
+      name: kargo-controller-sf-hub
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: kargo-controller-sf-hub
+      spec:
+        template:
+          metadata:
+            annotations:
+              saas-fleet/plain-http-chart-registries: "sf-registry:5000"

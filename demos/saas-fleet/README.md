@@ -369,6 +369,12 @@ Earlier results by beat:
 
 ## Gotchas found while building
 
+- Kargo v1.12.10 stopped falling back to plain HTTP for OCI chart registries
+  unless the host is loopback or listed in the controller's
+  `PLAIN_HTTP_CHART_REGISTRIES` (chart value `plainHTTPChartRegistries`). The
+  Warehouse then fails with "server gave HTTP response to HTTPS client".
+  `manifests/shard-kustomization.yaml` sets it to `sf-registry:5000` on the
+  self-hosted shard, through the Akuity agent kustomization.
 - Kargo copies a verification Job's `secretKeyRef` secrets into the shard
   under a suffixed name, so the Argo CD token lives in Kargo project
   credentials (`saas-fleet-argocd-verify`), not a namespace Secret.

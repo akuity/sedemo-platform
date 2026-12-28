@@ -43,7 +43,8 @@ done
 
 echo "== Self-hosted Kargo shard ${SHARD} on ${SHARD_CLUSTER}"
 retry 3 akuity kargo agent create "${SHARD}" "${KG[@]}" --upsert --self-hosted=true \
-  --akuity-argocd-name "${ARGOCD_INSTANCE}" --label saas-fleet=true >/dev/null
+  --akuity-argocd-name "${ARGOCD_INSTANCE}" --label saas-fleet=true \
+  --kustomization-path "${DIR}/manifests/shard-kustomization.yaml" >/dev/null
 akuity kargo agent get-manifests "${KG[@]}" "${SHARD}" \
   | kubectl --context "$(kctx "${SHARD_CLUSTER}")" apply -f - >/dev/null
 wait_healthy "kargo agent ${SHARD}" akuity kargo agent get "${KG[@]}" "${SHARD}"
