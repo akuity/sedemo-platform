@@ -3,7 +3,7 @@
 # Git fork. Looks up the instance hostnames and id in Akuity, so log in first
 # (make login ONLY=akuity). Then: make login, make preflight, make setup.
 #   make config AKUITY_ORG=my-org ARGOCD_INSTANCE=my-cd KARGO_INSTANCE=my-kargo
-#   (REPO_URL and GIT_BRANCH default to this checkout's origin and branch)
+#   (REPO_URL defaults to this checkout's origin, GIT_BRANCH to main)
 # Refuses to overwrite an existing config.env unless FORCE=1.
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -15,7 +15,7 @@ for v in AKUITY_ORG ARGOCD_INSTANCE KARGO_INSTANCE; do
   [[ -n "${!v:-}" ]] || { echo "set ${v} (make config AKUITY_ORG=... ARGOCD_INSTANCE=... KARGO_INSTANCE=...)" >&2; exit 2; }
 done
 REPO_URL="${REPO_URL:-$(git -C "${DIR}" remote get-url origin)}"
-GIT_BRANCH="${GIT_BRANCH:-$(git -C "${DIR}" rev-parse --abbrev-ref HEAD)}"
+GIT_BRANCH="${GIT_BRANCH:-main}"
 AKUITY_SERVER="${AKUITY_SERVER:-https://akuity.cloud}"
 # lib.sh keeps the values set above and normalizes REPO_URL (https, no
 # credentials). It skips config.env here: we are about to write it.

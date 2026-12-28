@@ -33,7 +33,7 @@ fi
 : "${ARGOCD_INSTANCE:=se-demo-iac}"            # Akuity Argo CD instance name
 : "${KARGO_INSTANCE:=se-demo-iac-kargo}"       # Akuity Kargo instance name
 : "${REPO_URL:=https://github.com/akuity/sedemo-platform}"  # your fork: Kargo pushes to it
-: "${GIT_BRANCH:=feature/saas-fleet}"          # the branch Argo CD and Kargo track
+: "${GIT_BRANCH:=main}"                        # the branch Argo CD and Kargo track
 # repo_https <url>: a Git URL as plain https://host/path, without any
 # credentials, so it matches Kargo credentials and never leaks a token.
 repo_https() {
