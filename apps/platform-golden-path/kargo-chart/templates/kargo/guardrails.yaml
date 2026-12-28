@@ -1,0 +1,4 @@
+{{- /*
+Runs the guardrails (_guardrails.tpl) before anything renders. Creates nothing.
+*/ -}}
+{{- include "goldenPath.guardrails" . -}}

@@ -1,0 +1,59 @@
+# Creates every golden path tenant: one set of apps per folder in sedemo-monorepo/golden-path/*.
+# bootstrap/argocd-apps.yaml finds this folder and applies it.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: golden-path-projects
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/akuity/sedemo-monorepo
+        revision: main
+        directories:
+        - path: golden-path/*
+  template:
+    metadata:
+      name: 'golden-path-{{.path.basename}}-appsets'
+      namespace: argocd
+      finalizers:
+      - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: platform-golden-path
+      sources:
+      # The tenant's own values file, in the team-managed monorepo folder.
+      - repoURL: https://github.com/akuity/sedemo-monorepo.git
+        targetRevision: main
+        ref: appValues
+      # Platform-owned chart that creates the tenant's Argo CD and Kargo objects.
+      - repoURL: https://github.com/akuity/sedemo-platform
+        targetRevision: main
+        path: apps/platform-golden-path/project-templates/
+        helm:
+          valueFiles:
+          - '$appValues/golden-path/{{.path.basename}}/platform/app-values.yaml'
+          # valuesObject wins over valueFiles, so tenants can't override these.
+          valuesObject:
+            repoUrl: https://github.com/akuity/sedemo-monorepo.git
+            platform:
+              repoUrl: https://github.com/akuity/sedemo-platform
+              branch: main
+              dir: apps/platform-golden-path
+              cluster: sedemo-primary
+            project:
+              path: golden-path/{{.path.basename}}
+              name: 'golden-path-{{.path.basename}}'
+            application:
+              name: 'golden-path-{{.path.basename}}'
+            isStandalone: false
+      destination:
+        name: in-cluster
+      syncPolicy:
+        automated:
+          prune: true
+          enabled: true
+          selfHeal: true
+        syncOptions:
+        - CreateNamespace=true

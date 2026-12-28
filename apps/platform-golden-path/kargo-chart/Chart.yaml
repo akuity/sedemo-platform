@@ -1,0 +1,9 @@
+apiVersion: v2
+name: golden-path-kargo
+description: Kargo project for a golden path tenant. Tenants customize dev and staging; prod runs the platform's locked controls.
+
+type: application
+
+version: 0.1.0
+
+appVersion: "1.0.0"
