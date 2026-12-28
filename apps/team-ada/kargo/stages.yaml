@@ -156,7 +156,14 @@ spec:
             sha: ${{ quote(outputs.rel.sha) }}
             version: ${{ quote(outputs.rel.version) }}
           timeout: 120
+      # GitHub can return 404 for a run for a few seconds after dispatch,
+      # and the step's default errorThreshold is 1, so that alone failed the
+      # 0.13.0 promotion even though the release succeeded. Errored steps
+      # retry with controller-runtime's exponential backoff (5ms doubling),
+      # so 16 consecutive errors spans roughly 2-3 minutes.
       - uses: gha-wait-for-workflow
+        retry:
+          errorThreshold: 16
         config:
           repoURL: ${{ vars.repoURL }}
           runID: ${{ outputs.dispatch.runID }}
