@@ -201,6 +201,163 @@ done
 BASH4='declare -''A|map''file|read''array|[|]''&|,,[}]'
 check "verify.sh uses no bash 4 construct" "! grep -qE \"\$BASH4\" $ROOT/scripts/shared-controls/verify.sh"
 
+section "Conditions: every step of every task has exactly this if"
+# One row for each step, in file order: task, alias and the whole `if` on one
+# line, or (no if). A step that is not in the table, a row whose step is gone
+# and any other text in an `if` all fail.
+IFS= read -r -d '' CONDITIONS <<'TABLE' || true
+controls-release-form release-type (no if)
+controls-release-form output (no if)
+controls-checks validate ${{ success() && (vars.imageScan not in ['on', 'off'] || vars.policyCheck not in ['on', 'off'] || vars.ciEvidence not in ['on', 'off'] || vars.secretScan not in ['on', 'off'] || vars.signature not in ['on', 'off'] || vars.releaseType not in ['normal', 'emergency'] || (vars.policyCheck == 'on' && (trim(string(vars.policy ?? 'none')) in ['', 'none'] || trim(string(vars.manifests ?? 'none')) in ['', 'none'])) || (vars.ciEvidence == 'on' && !(string(vars.sourceRepo ?? 'none') startsWith 'https://github.com/')) || (vars.secretScan == 'on' && trim(string(vars.sourceRepo ?? 'none')) in ['', 'none']) || (vars.signature == 'on' && trim(string(vars.signatureIdentity ?? 'none')) in ['', 'none']) || (vars.ciCheckName != 'none' && !(vars.ciCheckName matches '^[A-Za-z0-9._~-]+$'))) }}
+controls-checks image-scan ${{ success() && vars.releaseType == 'normal' && vars.imageScan == 'on' }}
+controls-checks policy-check ${{ success() && vars.releaseType == 'normal' && vars.policyCheck == 'on' }}
+controls-checks ci-evidence ${{ success() && vars.releaseType == 'normal' && vars.ciEvidence == 'on' }}
+controls-checks clone-release-source ${{ success() && vars.releaseType == 'normal' && vars.secretScan == 'on' }}
+controls-checks secret-scan ${{ success() && vars.releaseType == 'normal' && vars.secretScan == 'on' }}
+controls-checks signature ${{ success() && vars.releaseType == 'normal' && vars.signature == 'on' }}
+controls-checks output ${{ success() && vars.releaseType == 'normal' }}
+gate-approval validate ${{ success() && vars.releaseType not in ['normal', 'emergency'] }}
+gate-approval change-approval ${{ success() && vars.releaseType == 'normal' }}
+gate-approval audit-approved ${{ success() && vars.releaseType == 'normal' }}
+gate-approval output ${{ success() && vars.releaseType == 'normal' }}
+gate-snow validate ${{ success() && vars.releaseType not in ['normal', 'emergency'] }}
+gate-snow change-request ${{ success() && vars.releaseType == 'normal' }}
+gate-snow change-approved ${{ success() && vars.releaseType == 'normal' }}
+gate-snow audit-approved ${{ success() && vars.releaseType == 'normal' }}
+gate-snow output ${{ success() && vars.releaseType == 'normal' }}
+gate-jira validate ${{ success() && vars.releaseType not in ['normal', 'emergency'] }}
+gate-jira change-request ${{ success() && vars.releaseType == 'normal' }}
+gate-jira change-approved ${{ success() && vars.releaseType == 'normal' }}
+gate-jira issue ${{ success() && vars.releaseType == 'normal' }}
+gate-jira approval ${{ success() && vars.releaseType == 'normal' }}
+gate-jira audit-approved ${{ success() && vars.releaseType == 'normal' }}
+gate-jira output ${{ success() && vars.releaseType == 'normal' }}
+controls-break-glass validate ${{ success() && (vars.imageScan not in ['on', 'off'] || vars.policyCheck not in ['on', 'off'] || vars.ciEvidence not in ['on', 'off'] || vars.secretScan not in ['on', 'off'] || vars.signature not in ['on', 'off'] || vars.releaseType not in ['normal', 'emergency'] || vars.incident not in ['none', 'servicenow', 'jira'] || (vars.policyCheck == 'on' && (trim(string(vars.policy ?? 'none')) in ['', 'none'] || trim(string(vars.manifests ?? 'none')) in ['', 'none'])) || (vars.ciEvidence == 'on' && !(string(vars.sourceRepo ?? 'none') startsWith 'https://github.com/')) || (vars.secretScan == 'on' && trim(string(vars.sourceRepo ?? 'none')) in ['', 'none']) || (vars.signature == 'on' && trim(string(vars.signatureIdentity ?? 'none')) in ['', 'none']) || (vars.ciCheckName != 'none' && !(vars.ciCheckName matches '^[A-Za-z0-9._~-]+$'))) }}
+controls-break-glass image-scan ${{ success() && vars.releaseType == 'emergency' && vars.imageScan == 'on' }}
+controls-break-glass policy-check ${{ success() && vars.releaseType == 'emergency' && vars.policyCheck == 'on' }}
+controls-break-glass ci-evidence ${{ success() && vars.releaseType == 'emergency' && vars.ciEvidence == 'on' }}
+controls-break-glass clone-release-source ${{ success() && vars.releaseType == 'emergency' && vars.secretScan == 'on' }}
+controls-break-glass secret-scan ${{ success() && vars.releaseType == 'emergency' && vars.secretScan == 'on' }}
+controls-break-glass signature ${{ success() && vars.releaseType == 'emergency' && vars.signature == 'on' }}
+controls-break-glass break-glass-approval ${{ success() && vars.releaseType == 'emergency' }}
+controls-break-glass incident-snow ${{ success() && vars.releaseType == 'emergency' && vars.incident == 'servicenow' }}
+controls-break-glass incident-jira ${{ success() && vars.releaseType == 'emergency' && vars.incident == 'jira' }}
+controls-break-glass audit-break-glass ${{ success() && vars.releaseType == 'emergency' }}
+controls-break-glass break-glass-record ${{ success() && vars.releaseType == 'emergency' }}
+controls-break-glass incident-record ${{ success() && vars.releaseType == 'emergency' && vars.incident == 'servicenow' }}
+controls-break-glass output ${{ success() && vars.releaseType == 'emergency' }}
+controls-record require-approval ${{ success() && ((vars.releaseType == 'normal' && trim(string(vars.approvedBy ?? 'none')) in ['', 'none', 'null', '<nil>']) || (vars.releaseType == 'emergency' && trim(string(vars.authorizedBy ?? 'none')) in ['', 'none', 'null', '<nil>']) || vars.releaseType not in ['normal', 'emergency']) }}
+controls-record evidence ${{ success() && vars.releaseType == 'normal' }}
+controls-record evidence-change ${{ success() && vars.releaseType == 'normal' && trim(string(vars.change ?? 'none')) not in ['', 'none', 'null', '<nil>'] }}
+controls-record evidence-ci ${{ success() && vars.releaseType == 'normal' && trim(string(vars.ciCheckRuns ?? 'none')) not in ['', 'none', 'null', '<nil>'] }}
+controls-record audit-blocked ${{ failure() }}
+TABLE
+# The same steps: task, alias, the step's keys, the keys of its config and its
+# retry settings (- for none). A step that gains continueOnError, a retry or a
+# config key fails here.
+IFS= read -r -d '' SHAPES <<'TABLE' || true
+controls-release-form release-type as,config,uses display,responders,schema -
+controls-release-form output as,config,uses note,requestedBy,type -
+controls-checks validate as,config,if,uses message -
+controls-checks image-scan as,config,if,uses image -
+controls-checks policy-check as,config,if,uses policy,resource -
+controls-checks ci-evidence as,config,if,retry,uses failureExpression,headers,method,outputs,successExpression,url timeout=10m
+controls-checks clone-release-source as,config,if,uses checkout,repoURL -
+controls-checks secret-scan as,config,if,uses path -
+controls-checks signature as,config,if,uses identityRegexp,image,issuer -
+controls-checks output as,config,if,uses ciCheckRuns,passed -
+gate-approval validate as,config,if,uses message -
+gate-approval change-approval as,config,if,uses approvers -
+gate-approval audit-approved as,config,if,retry,uses actor,message,type errorThreshold=3
+gate-approval output as,config,if,uses approvedBy,change -
+gate-snow validate as,config,if,uses message -
+gate-snow change-request as,config,if,uses credentials,parameters,tableName,template -
+gate-snow change-approved as,config,if,retry,uses condition,credentials,tableName,ticketId errorThreshold=20
+gate-snow audit-approved as,config,if,retry,uses message,type errorThreshold=3
+gate-snow output as,config,if,uses approvedBy,change -
+gate-jira validate as,config,if,uses message -
+gate-jira change-request as,config,if,uses createIssue,credentials -
+gate-jira change-approved as,config,if,retry,uses credentials,waitForStatus errorThreshold=20
+gate-jira issue as,config,continueOnError,if,uses credentials,searchIssue -
+gate-jira approval as,config,continueOnError,if,uses transition -
+gate-jira audit-approved as,config,if,retry,uses data,message,type errorThreshold=3
+gate-jira output as,config,if,uses approvedBy,change -
+controls-break-glass validate as,config,if,uses message -
+controls-break-glass image-scan as,config,continueOnError,if,uses image -
+controls-break-glass policy-check as,config,continueOnError,if,uses policy,resource -
+controls-break-glass ci-evidence as,config,continueOnError,if,retry,uses failureExpression,headers,method,outputs,successExpression,url timeout=1m
+controls-break-glass clone-release-source as,config,continueOnError,if,uses checkout,repoURL -
+controls-break-glass secret-scan as,config,continueOnError,if,uses path -
+controls-break-glass signature as,config,continueOnError,if,uses identityRegexp,image,issuer -
+controls-break-glass break-glass-approval as,config,if,uses approvers -
+controls-break-glass incident-snow as,config,if,uses credentials,parameters,tableName -
+controls-break-glass incident-jira as,config,if,uses createIssue,credentials -
+controls-break-glass audit-break-glass as,config,if,retry,uses actor,message,type errorThreshold=3
+controls-break-glass break-glass-record as,config,if,uses updates -
+controls-break-glass incident-record as,config,if,uses updates -
+controls-break-glass output as,config,if,uses authorizedBy,incident -
+controls-record require-approval as,config,if,uses message -
+controls-record evidence as,config,if,uses updates -
+controls-record evidence-change as,config,if,uses updates -
+controls-record evidence-ci as,config,if,uses updates -
+controls-record audit-blocked as,config,if,retry,uses message,type errorThreshold=3
+TABLE
+rows() {   # rows <if|shape> <task>: one line for each step of the task; nothing when the file is missing
+  local expr='.spec.steps[] | strenv(t) + " " + (.as // "?") + " " + (with(select(has("if") | not); .if = "(no if)") | .if | tostring | sub("\s+", " "))'
+  [ "$1" = shape ] && expr='.spec.steps[] | strenv(t) + " " + (.as // "?") + " " + (keys | sort | join(",")) + " " + ((.config // {}) | keys | sort | join(",") | sub("^$", "-")) + " " + ((.retry // {}) | to_entries | map(.key + "=" + (.value | tostring)) | join(",") | sub("^$", "-"))'
+  [ -f "$C/$2.yaml" ] || return 0
+  t="$2" yq "$expr" "$C/$2.yaml"
+}
+pinned() {   # pinned <if|shape> <task>: the task's steps are exactly its rows in that table; prints the difference when not
+  local want got
+  want="$(printf '%s\n' "$CONDITIONS" | grep "^$2 ")"
+  [ "$1" = shape ] && want="$(printf '%s\n' "$SHAPES" | grep "^$2 ")"
+  got="$(rows "$1" "$2")"
+  [ -n "$want" ] && [ "$got" = "$want" ] && return 0
+  diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") | sed 's/^/        /'
+  return 1
+}
+TASK_ROW='^(controls-release-form|controls-checks|gate-approval|gate-snow|gate-jira|controls-break-glass|controls-record) [a-z-]+ '
+for t in controls-release-form controls-checks gate-approval gate-snow gate-jira controls-break-glass controls-record; do
+  check "$t: every step has exactly the condition in the table, and no step is missing or extra" "pinned if $t"
+  check "$t: every step has exactly the keys, config keys and retry in the table" "pinned shape $t"
+done
+check "each table has 45 rows, and none for another task" '( for rows in "$CONDITIONS" "$SHAPES"; do [ "$(printf "%s\n" "$rows" | grep -c .)" = 45 ] && ! printf "%s\n" "$rows" | grep . | grep -vqE "$TASK_ROW" || exit 1; done )'
+is "gate-jira: the wait has only the three settings of waitForStatus" gate-jira change-approved '.config.waitForStatus | keys | sort | join(" ")' 'expectedStatus issueKey pollInterval'
+
+section "Self-tests: the tables catch a changed, missing or extra step"
+changed() {   # changed <name> <task> <yq edit>: a copy of the real task under $TMP/<name>, with the edit made
+  mkdir "$TMP/$1" && cp "$C/$2.yaml" "$TMP/$1/" && yq -i "$3" "$TMP/$1/$2.yaml"
+}
+narrowed() {   # narrowed <name> <task> <alias> <clause>: a copy whose step has one more && clause at the end of its if
+  mkdir "$TMP/$1" && cp "$C/$2.yaml" "$TMP/$1/" && a="$3" c=" && $4 }}" yq -i '(.spec.steps[] | select(.as == strenv(a)) | .if) |= sub(" }}$", strenv(c))' "$TMP/$1/$2.yaml"
+}
+caught() { ! (C="$TMP/$2"; pinned "$1" "$3") >/dev/null 2>&1; }   # caught <if|shape> <name> <task>: pinned fails on that copy
+narrowed narrow-snow     gate-snow     change-approved "vars.note != 'none'"
+narrowed narrow-jira     gate-jira     change-approved "vars.note != 'none'"
+narrowed narrow-approval gate-approval change-approval "vars.checksPassed != 'none'"
+changed no-if      gate-jira     'del(.spec.steps[] | select(.as == "change-approved") | .if)'
+changed no-step    gate-snow     'del(.spec.steps[] | select(.as == "change-approved"))'
+changed extra-step gate-approval '.spec.steps += [{"uses": "fail", "as": "later"}]'
+changed new-if     controls-release-form '(.spec.steps[] | select(.as == "release-type") | .if) = "${{ success() }}"'
+changed retry      gate-approval '(.spec.steps[] | select(.as == "change-approval") | .retry.timeout) = "1s"'
+changed config-key gate-snow     '(.spec.steps[] | select(.as == "change-approved") | .config.extra) = true'
+changed continue   controls-record '(.spec.steps[] | select(.as == "require-approval") | .continueOnError) = true'
+mkdir "$TMP/same" && cp "$C"/*.yaml "$TMP/same/"
+check "the narrowed copies have the extra clause" 'grep -q "vars.note != .none. }}" "$TMP/narrow-snow/gate-snow.yaml" && grep -q "vars.note != .none. }}" "$TMP/narrow-jira/gate-jira.yaml" && grep -q "vars.checksPassed != .none. }}" "$TMP/narrow-approval/gate-approval.yaml"'
+check "a wait in gate-snow with one more clause is caught" 'caught if narrow-snow gate-snow'
+check "a wait in gate-jira with one more clause is caught" 'caught if narrow-jira gate-jira'
+check "an approval in gate-approval with one more clause is caught" 'caught if narrow-approval gate-approval'
+check "a wait that lost its if is caught" 'caught if no-if gate-jira'
+check "a task that lost its wait step is caught" 'caught if no-step gate-snow'
+check "a step that is not in the table is caught" 'caught if extra-step gate-approval'
+check "an if on a step that has none is caught" 'caught if new-if controls-release-form'
+check "a retry on an approval step is caught" 'caught shape retry gate-approval'
+check "a config key more on a wait is caught" 'caught shape config-key gate-snow'
+check "continueOnError on the step that stops an unapproved release is caught" 'caught shape continue controls-record'
+check "a task that is not in the tables is caught" '! pinned if no-such-task >/dev/null 2>&1 && ! pinned shape no-such-task >/dev/null 2>&1'
+check "unchanged copies of the three gates are not caught" '( for g in gate-snow gate-jira gate-approval; do ! caught if same $g && ! caught shape same $g || exit 1; done )'
+
 section "controls-checks: steps and modes"
 for a in validate image-scan policy-check ci-evidence clone-release-source secret-scan signature output; do
   check "controls-checks has $a" "[ -n \"\$(step controls-checks $a)\" ]"
@@ -576,7 +733,10 @@ says "rule 5 shows the bracketed form" "if: \${{ success() && (vars.region == 'e
 check "README: no if is shown with an unbracketed condition after success()" "! grep -qE 'if: .*success\(\) && [^(]' $R"
 says "rule 2 says a Stage-level releaseType can switch the checks off too" 'and `controls-checks` too'
 says "rule 2 names both places where a Stage sets vars" "Don't set them in the Stage's \`spec.vars\` or in"
-says "policyCheck blocks only on policies set to Enforce" 'Only policies set to `Enforce` block the release'
+says "policyCheck is known to block only on a ClusterPolicy set to Enforce" 'Only a Kyverno `ClusterPolicy` set to `Enforce` is known to block'
+says "needs: gate-snow relies on ServiceNow" 'a change that is already in the Implement state passes at once'
+says "rule 6 says never to pass a fixed emergency to a gate or the checks" 'Never pass a fixed `releaseType: emergency`'
+says "limit: a Kargo admin can answer, approve and authorize" 'A Kargo admin can answer the form, approve and authorize'
 says "needs: gate-jira relies on the Jira workflow" 'a ticket that starts in that status passes at once'
 says "limit: the scans go by tag" 'use tags that are never pushed again'
 says "limit: nothing compares who asks with who approves" 'Keep the groups separate'

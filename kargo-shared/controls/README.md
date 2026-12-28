@@ -36,7 +36,8 @@ release.
 
 ## Tasks
 
-A var without a default is required.
+A var without a default is required. Read only the outputs listed here:
+`gate-jira` also exposes `transition`, which may change.
 
 | Task | Required vars | Vars with defaults | Outputs |
 |---|---|---|---|
@@ -52,11 +53,13 @@ Some check settings need another var. The promotion stops if it is missing:
 
 - `policyCheck` needs `policy` and `manifests`: files that an earlier step has
   cloned and rendered.
-  Only policies set to `Enforce` block the release. A violation of a policy
-  set to `Audit` is a warning, and the check still counts as passed.
+  Only a Kyverno `ClusterPolicy` set to `Enforce` is known to block
+  the release. A violation of a policy set to `Audit` is a warning, and the
+  check still counts as passed.
 - `ciEvidence` and `secretScan` need `sourceRepo`: the GitHub repo the image is
   built from. For `ciEvidence` it must start with `https://github.com/`, so the
-  GitHub token is only ever sent to GitHub.
+  GitHub token is only ever sent to GitHub. `ciEvidence` counts a check run
+  that ended `skipped` or `neutral` as passed.
 - `signature` needs `signatureIdentity`: a regular expression for the workflow
   that signs the image.
 
@@ -82,6 +85,9 @@ its `incident` to `servicenow` or `jira` to open an incident for each emergency.
   With `incident` set to `jira`, break glass
   opens a `Task` in `jiraProject` (default `CHANGE`), so that project needs
   the issue type `Task`.
+- `gate-snow` relies on ServiceNow in the same way. Whoever can approve the
+  change approves the release, and
+  a change that is already in the Implement state passes at once.
 - For `ciEvidence` and `secretScan`, the image must have the
   `org.opencontainers.image.revision` annotation on its manifest and on its
   index. A label in the image config isn't read. Kargo's guide
@@ -226,9 +232,11 @@ check what an expression turns out to be: a read without a fallback turns out
 null, and one that ends in `?? ''` turns out empty. For an approver, and for an
 input that a check needs (`policy`, `manifests`, `sourceRepo`,
 `signatureIdentity`), the tasks treat null, empty and `none` alike as not given,
-so `controls-record` stops a release whose approver is any of them. Other vars
-are taken as they are: an empty `ciCheckName` stops the promotion, and an empty
-`note` isn't replaced by the default.
+so `controls-record` stops a release whose approver is any of them. It reads
+`change` and `ciCheckRuns` the same way, and then leaves them out of the
+evidence. An empty `ciCheckName` stops the promotion. An empty `note` leaves
+the note out of the ticket's description, where `none` puts "Prod release"
+there.
 
 ## Example 2: only a gate
 
@@ -288,7 +296,7 @@ runs.
 Don't set them in the Stage's `spec.vars` or in
 its `promotionTemplate.spec.vars`. Kargo joins the two lists, and every task
 call in the Stage shares those vars. They also replace the default of any task
-var with the same name, such as `releaseType`, `note` or `summary`. A
+var with the same name, such as `releaseType`, `note` or `approvedStatus`. A
 Stage-level `releaseType` of `emergency` would make a gate skip itself,
 and `controls-checks` too. A var on the task call wins, which is why the
 gate-only example passes `releaseType: normal` there, and why the first example
@@ -346,6 +354,8 @@ A Stage that passes the form's `type` on as `releaseType` must also call
 `controls-break-glass` and `controls-record`. A gate skips itself for an
 emergency. Without break glass nobody authorizes the emergency, and without the
 record nothing stops a release that nobody approved.
+Never pass a fixed `releaseType: emergency` to a gate or to `controls-checks`.
+It switches that control off for every release.
 
 Pass `controls-record` its `approvedBy` and `authorizedBy` exactly as in the
 first example: one read, of the gate's `approvedBy` or of break glass's
@@ -384,6 +394,8 @@ when nobody approved, and the release would pass.
   can answer the form with "emergency" and then authorize it, and someone in
   both the releaser group and the approver group can approve their own release.
   Keep the groups separate.
+  A Kargo admin can answer the form, approve and authorize, whatever the groups
+  say.
 - With `incident` set to `servicenow` or `jira`, a failed call to open the
   incident
   stops an emergency that was already authorized. Set `incident` to `none` to

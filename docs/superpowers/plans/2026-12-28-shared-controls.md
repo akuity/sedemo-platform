@@ -98,6 +98,8 @@ validates() {   # validates <task> <clause>...: validate is a fail step, first, 
 }
 ```
 
+  Two tables in `verify.sh`, `CONDITIONS` and `SHAPES`, pin every step of the seven tasks: the whole `if`, the step's keys, the keys of its config and its retry settings. A step that is missing, extra or changed fails, and self-tests change copies of the gates to prove it.
+
   The structural checks for `controls-checks` (written out in `verify.sh`) cover: the 15 vars and their defaults; step order and `uses`; every `validate` clause, that `validate` is first and runs for every `releaseType`, and that its message names each setting; each check's exact condition; each check's config; `passed` falling back to `none`; `ciCheckRuns`; `check_name`; `githubTokenSecret`.
 
   And for `controls-checks`:
