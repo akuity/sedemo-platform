@@ -44,10 +44,10 @@ infrastructure, and it should cost close to nothing between demos.
 | Account and region | The shared demo account, `us-west-2` |
 | Network | Private subnets of the existing demo VPC. No public IPs |
 | Instances | `t4g`, smallest size that passes the dry run. The app image has an arm64 build |
-| Tags | `demo=deploy-anywhere-vm`, `stage=<stage>`, plus the shared cost tags |
+| Tags | `demo=deploy-anywhere-vm`, `stage=<stage>`, plus six of the shared cost tags. Never `owner`: its value is a staff email and sedemo-vm-infra is public |
 | Terraform state | The existing state bucket, one key per stage, with locking |
 | Access | Ansible and Packer over SSM. No SSH keys, no port 22 |
-| Budget | Alert on the `demo` tag |
+| Cost backstop | A Cloud Custodian job in the cluster stops demo VMs left running. See the demo VM backstop design in sedemo-infra-iac (`docs/superpowers/specs/2026-12-28-demo-vm-backstop-design.md`). No AWS budget |
 
 SSM file transfer needs a small S3 bucket. Security groups allow the app port
 from inside the VPC only.
@@ -55,9 +55,9 @@ from inside the VPC only.
 ### Who owns what
 
 - **sedemo-infra-iac:** the GitHub role, instance profile, security group,
-  transfer bucket and budget. A merge to its `main` applies straight away, so
-  its PR needs review by that repo's owner. The pipeline role also needs new
-  permissions first, such as budgets.
+  transfer bucket, and the role of the Custodian job. A merge to its `main`
+  applies straight away, so its PR needs review by that repo's owner. The
+  pipeline role also needs new permissions first, for the transfer bucket.
 - **sedemo-vm-infra:** AMI bake, per-stage Terraform, Ansible, and the workflows.
   New files sit beside the Proxmox ones, including a separate
   `images/aws-base.json`, so `vm-demo` never sees AWS images.
@@ -127,13 +127,14 @@ release summary for now instead of using the shared `gate-jira` task from #239.
 
 - The state bucket, VPC and account are shared. Destroy only touches resources
   in this demo's own state files.
-- Scheduled GitHub workflows can run late or be skipped. The budget alert is the
-  backstop.
+- Scheduled GitHub workflows can run late or be skipped. The Custodian job is
+  the backstop: two hours after the nightly sleep it stops any demo VM that has
+  been running for three hours or more.
 - arm64 is new for this demo. The bake and the app both need proving on it.
 
 ## Rollout
 
-1. **sedemo-infra-iac PR:** role, network rules, bucket, budget.
+1. **sedemo-infra-iac PR:** role, network rules, bucket, Custodian role.
 2. **sedemo-vm-infra PR:** bake, Terraform, Ansible, workflows. Prove one dev VM.
 3. **sedemo-platform PR:** `apps/deploy-anywhere-vm`. Dry-run the whole story.
 4. **Removal PR:** delete `apps/vm-demo` and the Proxmox files. Home-lab VMs are

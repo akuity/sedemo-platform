@@ -26,12 +26,12 @@
 |---|---|
 | Account, region | `218691292270`, `us-west-2` |
 | Kargo project, app directory, AppProject | `deploy-anywhere-vm` |
-| Tags on every instance, volume, AMI, snapshot | `demo=deploy-anywhere-vm`, `stage=<stage>` (`stage=base` on bake artifacts), `Name`, plus the seven shared cost tags in `var.common_tags` (sedemo-infra-iac `core-env/eks-clusters/variables.tf`) |
+| Tags on every instance, volume, AMI, snapshot | `demo=deploy-anywhere-vm`, `stage=<stage>` (`stage=base` on bake artifacts), `Name`, plus six shared cost tags copied by value from `var.common_tags` (sedemo-infra-iac `core-env/eks-clusters/variables.tf`): `cost_center`, `Team`, `iac`, `critical_until`, `data_classification`, `purpose`. Never `owner`: its value is a staff email and sedemo-vm-infra is public. Resources in sedemo-infra-iac itself take `var.common_tags` as that repo already does |
 | GitHub role | `sedemo-deploy-anywhere-vm-gha` |
 | Instance role and instance profile | `sedemo-deploy-anywhere-vm-instance` |
 | Security group | `sedemo-deploy-anywhere-vm` |
 | SSM transfer bucket | `sedemo-deploy-anywhere-vm-ssm-218691292270` |
-| Budget | `sedemo-deploy-anywhere-vm` |
+| Cost backstop | Custodian policy `demo-vm-backstop`, CronJob `custodian` in namespace `custodian`, role `sedemo-primary-irsa-role-custodian` |
 | Private hosted zone | `deploy-anywhere-vm.internal` |
 | State bucket and keys | `arad-tf-state-files`, `deploy-anywhere-vm/<stage>/terraform.tfstate`, `use_lockfile = true` |
 | VM short names | `dev`, `qa`, `sit`, `uat`, `prod-1`, `prod-2` |
@@ -55,7 +55,7 @@ Items marked **decide** need the user's yes before the task that uses them.
 
 1. **`images/aws-base.json` would leak into `vm-demo`.** Its `base-image` Warehouse watches the whole `images` directory (`apps/vm-demo/kargo/warehouses.yaml`), so any AWS bake would make new Proxmox Freight, auto-promoted to dev and qa. The plan uses `aws/images/` instead. Kargo matches `includePaths` as base directories, so `images` does not match `aws/images`.
 2. **The trust policy needs GitHub's immutable subject.** sedemo-vm-infra was created after July 15, 2026. Its API reports the prefix `repo:akuity@84434210/sedemo-vm-infra@1416285561`. The usual `repo:akuity/sedemo-vm-infra:...` form would never match.
-3. **The budget may never fire.** AWS Budgets can filter on `demo` only after that key is activated as a cost allocation tag in the organization's payer account. This repo cannot do that. Someone with billing access must (Task 5). Until then there is no cost backstop.
+3. **No AWS budget.** AWS Budgets can filter on `demo` only after that key is activated as a cost allocation tag in the organization's payer account, which this repo cannot do, and an alert stops nothing. A Cloud Custodian job replaces it: daily at 05:17 UTC it stops running demo VMs that have been up three hours or more. See the demo VM backstop design in sedemo-infra-iac (`docs/superpowers/specs/2026-12-28-demo-vm-backstop-design.md`). Its role ships with Task 3's PR and its CronJob with Task 19's merge, in dry-run; turning dry-run off is a separate live step before Task 20.
 4. **A plain lock drops runs.** By default a GitHub concurrency group holds one pending run and cancels it when another arrives. A dropped converge fails the Kargo promotion; a dropped sleep leaves VMs running. `queue: max` holds 100 in roughly first-in, first-out order. GitHub does not guarantee the order.
 5. **The lock does not cover verification.** Kargo verifies after converge ends. A sleep in that gap stops the VM mid-check, and in dev that rolls back a good release. Sleep therefore waits, inside the lock, until 15 minutes after `last-converged` (the verification Job's limit is 10).
 6. **"Prove one dev VM" cannot happen in the PR.** `workflow_dispatch` needs the file on the default branch and the role trusts only `main`. The proof (Task 15) follows the sedemo-vm-infra merge. That merge creates nothing in AWS.
@@ -69,7 +69,7 @@ Items marked **decide** need the user's yes before the task that uses them.
 ## Builder decisions
 
 - **Instance size: `t4g.micro`.** Its 1 GiB equals today's Proxmox VM; `t4g.nano` halves that. Packer builds on `t4g.small` for a faster `apt upgrade`.
-- **Budget: $15 a month.** Expected cost asleep is about $5 (disks, snapshots, zone); six `t4g.micro` left on cost about $37. These come from remembered list prices, so check them in Task 5.
+- **Cost.** Expected cost asleep is about $5 a month (disks, snapshots, zone); six `t4g.micro` left on cost about $37. These come from remembered list prices, so check them in Task 5.
 - **Hostnames:** one label under `akpdemoapps.link`, so the existing wildcard record covers them and no DNS change is needed.
 - **Workflow files:** the `aws-` prefix separates them from the Proxmox ones and scopes the actionlint exception.
 - **OpenTofu split:** one root module `terraform/aws-stage-vms`, one state per stage, mirrors `terraform/stage-vms`. Shared resources sit in one local module in sedemo-infra-iac.
@@ -214,7 +214,7 @@ Creates and deletes one instance and one security group. Needs an SSO session, a
 It lives in `eks-clusters` because it needs the VPC. The `core_aws` job applies the new permissions before the `eks_primary` job uses them, so one PR is enough.
 
 **Interfaces:**
-- Module inputs: `account_id`, `vpc_id`, `vpc_cidr` (strings), `common_tags` (map), `budget_emails` (list), `budget_limit_usd` (number, default 15).
+- Module inputs: `account_id`, `vpc_id`, `vpc_cidr` (strings), `common_tags` (map).
 - Outputs: `github_role_arn`, `security_group_id`, `bucket_name`, `zone_id`. sedemo-vm-infra looks resources up by the names above, not from this state.
 
 - [ ] **Step 1: Write the module test** with `mock_provider "aws" {}` and `command = plan`. Assertions:
@@ -225,7 +225,6 @@ role trust aud == "sts.amazonaws.com"
 security group has exactly one ingress rule: tcp 8080-8080 from var.vpc_cidr
 bucket blocks all public access and expires objects after 1 day
 SOA record's last field is 60 and its TTL is 60
-budget limit is "15", filter TagKeyValue == "user:demo$deploy-anywhere-vm"
 every StartInstances/StopInstances/TerminateInstances statement has a demo tag condition
 no statement allows ec2:CreateTags without ec2:CreateAction or aws:ResourceTag/demo
 ```
@@ -237,7 +236,6 @@ no statement allows ec2:CreateTags without ec2:CreateAction or aws:ResourceTag/d
   - Instance role: trusts EC2, has `AmazonSSMManagedInstanceCore` only.
   - Zone: private, associated with `vpc_id`. SOA record with `allow_overwrite = true`, TTL 60, value `<primary_name_server>. awsdns-hostmaster.amazon.com. 1 7200 900 1209600 60`.
   - Bucket: SSE-S3, versioning off, one-day expiry.
-  - Budget: monthly cost, alerts at 80% actual and 100% forecast. The module call passes `[var.common_tags["owner"]]` as `budget_emails`.
   - Tag everything `demo=deploy-anywhere-vm` plus `common_tags`.
   - GitHub role policy, a customer managed policy named after the role:
 
@@ -268,7 +266,7 @@ no statement allows ec2:CreateTags without ec2:CreateAction or aws:ResourceTag/d
 
   The `CreateTags` conditions matter: without them the role could tag someone else's instance and then stop it.
 
-- [ ] **Step 4: Extend the pipeline policy** with two statements. (a) `s3:*Bucket*`, `s3:GetEncryptionConfiguration`, `s3:PutEncryptionConfiguration`, `s3:GetLifecycleConfiguration`, `s3:PutLifecycleConfiguration`, `s3:GetAccelerateConfiguration`, `s3:GetReplicationConfiguration` on `arn:aws:s3:::sedemo-deploy-anywhere-vm-ssm-*`. (b) `budgets:ViewBudget`, `budgets:ModifyBudget`, `budgets:TagResource`, `budgets:UntagResource`, `budgets:ListTagsForResource`, `iam:TagInstanceProfile`, `iam:UntagInstanceProfile` on `*`. The policy is 4,856 of 6,144 allowed characters today; check the result:
+- [ ] **Step 4: Extend the pipeline policy** with two statements. (a) `s3:*Bucket*`, `s3:GetEncryptionConfiguration`, `s3:PutEncryptionConfiguration`, `s3:GetLifecycleConfiguration`, `s3:PutLifecycleConfiguration`, `s3:GetAccelerateConfiguration`, `s3:GetReplicationConfiguration` on `arn:aws:s3:::sedemo-deploy-anywhere-vm-ssm-*`. (b) `iam:TagInstanceProfile`, `iam:UntagInstanceProfile` on `*`. The policy is 4,856 of 6,144 allowed characters today; check the result:
 
 ```bash
 tr -d '[:space:]' < core-env/aws/templates/pipeline_policy.json.tpl | wc -c   # must be under 6100
@@ -285,8 +283,8 @@ tr -d '[:space:]' < core-env/aws/templates/pipeline_policy.json.tpl | wc -c   # 
 ### Task 5: Merge and apply (LIVE, user go-ahead and owner approval)
 
 - [ ] **Step 1:** Merge, then watch the `AWS IAC` run. If `eks_primary` fails with AccessDenied, re-run that job once (IAM changes take time to spread).
-- [ ] **Step 2:** Confirm the role, profile, security group, bucket, zone and budget exist under the exact names.
-- [ ] **Step 3:** Ask the user to have the `demo` cost allocation tag activated in the payer account. AWS lists the key only after tagged resources have incurred cost, so this may have to wait until after Task 15. Track it as open until the budget shows non-zero spend.
+- [ ] **Step 2:** Confirm the role, profile, security group, bucket and zone exist under the exact names.
+- [ ] **Step 3:** Confirm the Custodian role `sedemo-primary-irsa-role-custodian` exists and trusts only service account `custodian/custodian`.
 
 ---
 
@@ -623,7 +621,7 @@ spec:
   - A release after a destroy recreates dev and qa. Promoting `wake` recreates every stage already released to.
   - After `delete_amis`, bake before the next wake or promotion.
   - Use `--latency 10`, not `--error-rate`, for the bad build: the app inverts the error rate.
-  - The budget alert depends on the cost allocation tag.
+  - VMs sleep nightly at 03:17 UTC. As a backstop, a job in the cluster stops any demo VM that has been running three hours or more at 05:17 UTC.
   - The URLs are public, like the other demos.
 - [ ] **Step 6: Verify.** All tests under `apps/deploy-anywhere-vm` and `apps/vm-demo` pass; kubeconform reports `Invalid: 0` for `kargo/`, `argocd/` and `ingress/`; shellcheck is clean; `git diff --stat origin/main -- apps/vm-demo kargo-shared` is empty.
 - [ ] **Step 7: Commit** `feat(deploy-anywhere-vm): Kargo pipeline for EC2 VMs`.
@@ -655,10 +653,10 @@ Record a time and a promotion or run link for each line in the story. Run the li
 - [ ] Promote `sleep`, then `wake` as soon as the sleep run starts. Neither run is cancelled, both promotions end green, and all six VMs end up running.
 - [ ] The nightly sleep runs unattended the next morning (check the run and the instance states).
 - [ ] Destroy from GitHub, then the empty-check passes. Promote `wake`: it recreates every stage from its rendered branch.
-- [ ] The budget shows spend for the tag, or the open activation request is noted.
+- [ ] The Custodian backstop has run without dry-run and stopped only a forgotten demo VM.
 - [ ] Promote `sleep`. It goes green and all six VMs are stopped.
 
-The dry run passes only when every line but the budget one is checked.
+The dry run passes only when every line is checked.
 
 ---
 
