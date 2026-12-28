@@ -1,0 +1,5 @@
+# Per-environment overrides for sf-st-initech (single-tenant, tenant initech).
+# The demo's live new environment: nothing here is needed for it to work; the
+# file shows where a customer-specific setting would go.
+saas-bootstrap:
+  featureFlags: {sso: true}

@@ -1,0 +1,2 @@
+# Single-tenant: one customer per environment; defaults.
+saas-bootstrap: {}

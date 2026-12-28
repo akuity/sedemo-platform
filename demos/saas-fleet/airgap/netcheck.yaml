@@ -1,0 +1,19 @@
+# Reachability probe for test/airgap-checks.sh. Ingress-only NetworkPolicy, like
+# the agent pods, so it sees the network as they do.
+apiVersion: v1
+kind: Pod
+metadata: {name: netcheck, namespace: default, labels: {app: netcheck}}
+spec:
+  containers:
+    - name: curl
+      image: docker.io/curlimages/curl:8.11.1
+      imagePullPolicy: IfNotPresent
+      command: [sleep, infinity]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: netcheck, namespace: default}
+spec:
+  podSelector: {matchLabels: {app: netcheck}}
+  policyTypes: [Ingress]
+  ingress: [{}]

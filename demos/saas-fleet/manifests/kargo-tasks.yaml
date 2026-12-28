@@ -1,0 +1,43 @@
+# promote-tier: what a promotion to any tier does, in one commit on the branch
+# Argo CD watches: pin the Freight's bootstrap chart version in the tier
+# wrapper, and copy the Freight's values bundle beside it. Every Application
+# in the tier (one per cluster, from the ApplicationSet) follows that commit.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: promote-tier
+  namespace: saas-fleet
+spec:
+  vars:
+    - name: tier
+    - name: repoURL
+      value: https://github.com/akuity/sedemo-platform
+    - name: chart
+      value: oci://sf-registry:5000/saas-fleet/saas-bootstrap
+  steps:
+    - uses: git-clone
+      config:
+        repoURL: ${{ vars.repoURL }}
+        checkout:
+          - commit: ${{ commitFrom(vars.repoURL).ID }}
+            path: ./freight
+          - branch: feature/saas-fleet
+            path: ./out
+    - uses: yaml-update
+      config:
+        path: ./out/demos/saas-fleet/tiers/${{ vars.tier }}/Chart.yaml
+        updates:
+          - key: dependencies.0.version
+            value: ${{ chartFrom(vars.chart).Version }}
+    - uses: copy
+      config:
+        inPath: ./freight/demos/saas-fleet/values/common.yaml
+        outPath: ./out/demos/saas-fleet/tiers/${{ vars.tier }}/release-values.yaml
+    - uses: git-commit
+      as: commit
+      config:
+        path: ./out
+        message: "saas-fleet ${{ vars.tier }}: saas-bootstrap ${{ chartFrom(vars.chart).Version }} (${{ ctx.targetFreight.alias }})"
+    - uses: git-push
+      config:
+        path: ./out

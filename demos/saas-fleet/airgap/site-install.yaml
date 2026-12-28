@@ -1,0 +1,44 @@
+# One-time install at the air-gapped site, applied inside the site after the
+# agent: the chart repository (the site's own registry), a project, and one
+# root Application. After this, a release is only a bundle loaded into the
+# registry; the root Application takes the newest saas-airgap-hooli chart.
+# These objects exist only at the site. If the site ever reaches the control
+# plane, the agent removes them (README: first connection).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: repo-site-charts
+  namespace: akuity
+  labels: {argocd.argoproj.io/secret-type: repository}
+stringData:
+  name: site-charts
+  type: helm
+  enableOCI: "true"
+  insecureOCIForceHttp: "true"
+  url: sf-airgap-registry:5000/charts
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: saas-fleet, namespace: akuity}
+spec:
+  description: The vendor's product, delivered by carried-in release bundles
+  sourceRepos: [sf-airgap-registry:5000/charts]
+  destinations: [{server: https://kubernetes.default.svc, namespace: saas-fleet}]
+  clusterResourceWhitelist: [{group: '', kind: Namespace}]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: saas-airgap-hooli
+  namespace: akuity
+spec:
+  project: saas-fleet
+  source:
+    repoURL: sf-airgap-registry:5000/charts
+    chart: saas-airgap-hooli
+    targetRevision: ">=0.0.0"   # always the newest release in the site registry
+    helm: {releaseName: saas}
+  destination: {server: https://kubernetes.default.svc, namespace: saas-fleet}
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    syncOptions: [CreateNamespace=true]

@@ -1,0 +1,5 @@
+# Hooli's site. No Akuity cluster labels exist for it (the ApplicationSet must
+# never target it), so tenant and tier are set here.
+global:
+  tenant: hooli
+  tier: byoc-airgap

@@ -1,0 +1,4 @@
+# Tier values for internal environments. Values for the bootstrap chart go
+# under saas-bootstrap:; global.tenant and global.tier come from the
+# ApplicationSet (cluster labels).
+saas-bootstrap: {}

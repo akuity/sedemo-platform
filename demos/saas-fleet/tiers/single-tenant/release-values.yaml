@@ -1,0 +1,7 @@
+# The values bundle: release-wide values that travel with the chart version.
+# Kargo copies this file, at the Freight's commit, into each tier as
+# tiers/<tier>/release-values.yaml, so the chart version and these values are
+# promoted, verified and rolled back together.
+saas-bootstrap:
+  featureFlags:
+    newCheckout: false

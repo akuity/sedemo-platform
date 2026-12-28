@@ -1,0 +1,143 @@
+# The release train, in the vendor's waves: internal, multi-tenant,
+# single-tenant, then BYOC egress-only. Every Stage runs on the self-hosted
+# sf-hub shard and verifies with tier-healthy (all of the tier's apps Synced
+# and Healthy). Auto-promotion and auto-rollback live in the ProjectConfig.
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: internal
+  namespace: saas-fleet
+spec:
+  shard: sf-hub
+  requestedFreight:
+    - origin: {kind: Warehouse, name: bootstrap}
+      sources: {direct: true}
+  promotionTemplate:
+    spec:
+      steps:
+        - task: {name: promote-tier}
+          vars: [{name: tier, value: internal}]
+  verification:
+    analysisTemplates: [{name: tier-healthy}]
+    args: [{name: tier, value: internal}]
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: multi-tenant
+  namespace: saas-fleet
+spec:
+  shard: sf-hub
+  requestedFreight:
+    - origin: {kind: Warehouse, name: bootstrap}
+      sources: {stages: [internal]}
+  promotionTemplate:
+    spec:
+      steps:
+        - task: {name: promote-tier}
+          vars: [{name: tier, value: multi-tenant}]
+  verification:
+    analysisTemplates: [{name: tier-healthy}]
+    args: [{name: tier, value: multi-tenant}]
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: single-tenant
+  namespace: saas-fleet
+spec:
+  shard: sf-hub
+  requestedFreight:
+    - origin: {kind: Warehouse, name: bootstrap}
+      sources: {stages: [multi-tenant]}
+  promotionTemplate:
+    spec:
+      steps:
+        - task: {name: promote-tier}
+          vars: [{name: tier, value: single-tenant}]
+  verification:
+    analysisTemplates: [{name: tier-healthy}]
+    args: [{name: tier, value: single-tenant}]
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: byoc-egress
+  namespace: saas-fleet
+  annotations:
+    kargo.akuity.io/description: >-
+      Customer-owned clusters (BYOC), egress-only: the Akuity agent dials out,
+      nothing dials in. Manual promotion: the customer's change window decides
+      when. Verification is health only; the vendor cannot reach the api.
+spec:
+  shard: sf-hub
+  requestedFreight:
+    - origin: {kind: Warehouse, name: bootstrap}
+      sources: {stages: [single-tenant]}
+  promotionTemplate:
+    spec:
+      steps:
+        - task: {name: promote-tier}
+          vars: [{name: tier, value: byoc-egress}]
+  verification:
+    analysisTemplates: [{name: tier-healthy}]
+    args:
+      - {name: tier, value: byoc-egress}
+      - {name: errorRate, value: "false"}
+---
+# Air-gapped customers: nothing reaches the site and nothing reports back, so
+# this Stage only records the decision. Promoting it commits the Freight's
+# versions into airgap/hooli; bundle.sh exports exactly that commit, and the
+# Freight history here is the record of what was shipped. No verification:
+# the vendor cannot see the site.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: byoc-airgap
+  namespace: saas-fleet
+  annotations:
+    kargo.akuity.io/description: >-
+      Air-gapped customers (Hooli). Manual promotion approves a release for
+      export: it pins the version in airgap/hooli, then the bundle is built
+      and carried in. No verification; the site never connects.
+spec:
+  shard: sf-hub
+  requestedFreight:
+    - origin: {kind: Warehouse, name: bootstrap}
+      sources: {stages: [byoc-egress]}
+  promotionTemplate:
+    spec:
+      vars:
+        - name: repoURL
+          value: https://github.com/akuity/sedemo-platform
+        - name: chart
+          value: oci://sf-registry:5000/saas-fleet/saas-bootstrap
+      steps:
+        - uses: git-clone
+          config:
+            repoURL: ${{ vars.repoURL }}
+            checkout:
+              - commit: ${{ commitFrom(vars.repoURL).ID }}
+                path: ./freight
+              - branch: feature/saas-fleet
+                path: ./out
+        - uses: yaml-update
+          config:
+            path: ./out/demos/saas-fleet/airgap/hooli/Chart.yaml
+            updates:
+              - key: version
+                value: ${{ chartFrom(vars.chart).Version }}
+              - key: dependencies.0.version
+                value: ${{ chartFrom(vars.chart).Version }}
+        - uses: copy
+          config:
+            inPath: ./freight/demos/saas-fleet/values/common.yaml
+            outPath: ./out/demos/saas-fleet/airgap/hooli/release-values.yaml
+        - uses: git-commit
+          config:
+            path: ./out
+            message: "saas-fleet byoc-airgap: approve ${{ chartFrom(vars.chart).Version }} for export (${{ ctx.targetFreight.alias }})"
+        - uses: git-push
+          config:
+            path: ./out
