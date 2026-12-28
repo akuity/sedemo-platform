@@ -26,8 +26,8 @@ akkoma-release  →  staging (auto, Jira QA gate)   →  prod (manual, Jira VP g
 - **`akkoma-main`** sees every commit on akkoma-helm `main`: a dev chart
   `0.0.0-main.<ts>.g<sha8>` and the image it pins, `main-<ts>-<sha8>`. Freight
   is only created when both come from the same commit.
-- **`akkoma-release`** sees only chart releases `X.Y.Z` and the Akkoma-version
-  image tag `vX.Y.Z` each one pins. That's the only Freight staging and prod
+- **`akkoma-release`** sees only chart releases `X.Y.Z` and the image tag
+  `vX.Y.Z-N` each one pins (Akkoma version, then image revision). That's the only Freight staging and prod
   can receive.
 
 ## Stages
@@ -108,8 +108,8 @@ against the stage's public URL:
 
 - `/api/v1/instance` answers and reports the stage's own host;
 - nodeinfo reports software `akkoma`;
-- on staging and prod, nodeinfo's version matches the Freight's `vX.Y.Z`
-  image. Dev's `main-<ts>-<sha8>` tag doesn't carry the version, so dev skips
+- on staging and prod, nodeinfo's version matches the Akkoma version in the
+  Freight's `vX.Y.Z-N` image tag. Dev's `main-<ts>-<sha8>` tag doesn't carry the version, so dev skips
   this check.
 
 A Freight that fails it isn't verified in that stage, so it can't move on:
@@ -133,11 +133,10 @@ akkoma-helm's CI on every PR.
    commits without a dev chart. It re-tags the exact image dev ran and
    repackages the exact chart dev ran.
 
-   The image's `<appVersion>` tag is write-once. If the image changed without
-   an Akkoma bump (an Alpine digest update, say), the run fails with "already
-   exists at sha256:…". Promote again and tick **Overwrite image tag** on the
-   form. That moves the tag to this build, so releases that already pin that
-   tag pull the new image too.
+   Release image tags are `<appVersion>-<n>` and write-once. If the image
+   changed without an Akkoma bump (an Alpine digest update, say), the release
+   gets the next revision (`v3.20.3-1` → `v3.20.3-2`); earlier releases keep
+   the image they shipped.
 3. A few minutes later `akkoma-release` picks up chart `X.Y.Z`, and staging
    auto-promotes it. The promotion sets that Freight's **alias** to
    `vX.Y.Z`, so the release is easy to identify through staging and prod,
@@ -263,7 +262,7 @@ re-promote to get a fresh diff.
 - **Mismatched release Freight fails fast.** `akkoma-release` discovers the
   chart and image separately, and a discovery in the middle of a release can
   pair the previous chart with the new image. Staging's first steps compare
-  the chart's `appVersion` to the image tag and fail before opening a
+  the image tag the chart pins (`image.tag`) to the Freight's and fail before opening a
   ticket; the matching Freight arrives on the next discovery.
 - **The `release-semver` card's Akkoma link goes nowhere.** `stageLinks` applies to
   every Stage, and `release-semver` deploys nothing.
