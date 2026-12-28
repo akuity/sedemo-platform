@@ -1,0 +1,22 @@
+# AppProject for the Kargo resources and the ingress route of the
+# deploy-anywhere VM demo. bootstrap/kargo-apps.yaml sets each generated
+# Application's project to the app directory name.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: deploy-anywhere-vm
+  namespace: argocd
+spec:
+  description: Kargo promotions to EC2 VMs, and the ingress route to them
+  sourceRepos:
+    - https://github.com/akuity/sedemo-platform
+  destinations:
+    - name: kargo
+      server: '*'
+      namespace: '*'
+    - name: sedemo-primary
+      server: '*'
+      namespace: deploy-anywhere-vm-ingress
+  clusterResourceWhitelist:
+    - group: '*'
+      kind: '*'
