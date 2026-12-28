@@ -1,0 +1,132 @@
+# gate-jira: change gate for a prod Stage. Opens a Jira ticket and waits until
+# someone moves it to approvedStatus.
+# Swaps with gate-approval and gate-snow: same outputs.
+# Runs only for normal releases; an emergency uses controls-break-glass.
+# Outputs: approvedBy (the Jira user, or unknown) and change (the ticket key).
+# Known limit: moving the ticket to a declined status doesn't end the wait.
+# Abort the promotion instead; an aborted promotion records no blocked event.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ClusterPromotionTask
+metadata:
+  name: gate-jira
+spec:
+  vars:
+  # Title of the ticket.
+  - name: summary
+  - name: releaseType
+    value: normal
+  # What the release changes, for the description of the ticket.
+  - name: note
+    value: none
+  # For the audit message: the passed output of controls-checks.
+  - name: checksPassed
+    value: none
+  # Shared secret with the Jira credentials.
+  - name: secretName
+    value: jira-access-secret
+  # Jira project key.
+  - name: project
+    value: CHANGE
+  - name: issueType
+    value: Task
+  # The status that approves the release. Upper and lower case don't matter.
+  - name: approvedStatus
+    value: Approved
+  steps:
+  # A mistyped releaseType stops the promotion; it never skips the gate.
+  - uses: fail
+    as: validate
+    if: ${{ success() && vars.releaseType not in ['normal', 'emergency'] }}
+    config:
+      message: gate-jira has a bad setting. releaseType must be normal or emergency.
+
+  # A new ticket on every promotion, so an old approval is never reused. An
+  # aborted promotion leaves its ticket open. The step also links the ticket.
+  # The create step itself records the ticket key on the Freight as jira-issue-key.
+  - uses: jira
+    as: change-request
+    if: ${{ success() && vars.releaseType == 'normal' }}
+    config:
+      credentials:
+        sharedSecretName: ${{ vars.secretName }}
+      createIssue:
+        projectKey: ${{ vars.project }}
+        issueType: ${{ vars.issueType }}
+        summary: ${{ vars.summary }}
+        description: >-
+          ${{ vars.note == 'none' ? 'Prod release' : vars.note }}
+          (Kargo promotion ${{ ctx.promotion }}).
+          Moving this ticket to ${{ vars.approvedStatus }} releases Freight
+          ${{ ctx.targetFreight.alias }} to ${{ ctx.stage }}:
+          https://kargo.akpdemoapps.link/project/${{ ctx.project }}/promotion/${{ ctx.promotion }}
+
+  # Can take days; it gives up after 20 Jira errors in total, and a good poll
+  # does not reset the count. Finding another status isn't an error.
+  - uses: jira
+    as: change-approved
+    if: ${{ success() && vars.releaseType == 'normal' }}
+    retry:
+      errorThreshold: 20
+    config:
+      credentials:
+        sharedSecretName: ${{ vars.secretName }}
+      waitForStatus:
+        issueKey: ${{ task.outputs['change-request'].key }}
+        expectedStatus: ${{ vars.approvedStatus }}
+        pollInterval: 30s
+
+  # Who approved it: the latest move into the approved status in the ticket's
+  # changelog. Best effort: if the lookup fails, the approver is recorded as
+  # unknown and the release continues. The search output is the issue itself.
+  - uses: jira
+    as: issue
+    if: ${{ success() && vars.releaseType == 'normal' }}
+    continueOnError: true
+    config:
+      credentials:
+        sharedSecretName: ${{ vars.secretName }}
+      searchIssue:
+        jql: key = ${{ task.outputs['change-request'].key }}
+        fields:
+        - status
+        expands:
+        - changelog
+  # lower() because the wait above ignores case too.
+  - uses: compose-output
+    as: approval
+    if: ${{ success() && vars.releaseType == 'normal' }}
+    continueOnError: true
+    config:
+      transition: >-
+        ${{ last(sortBy(filter(task.outputs.issue.changelog.histories,
+        any(.items, .field == 'status' && lower(.toString) == lower(vars.approvedStatus))),
+        .created)) }}
+
+  # No actor: a Jira user isn't a Kargo identity. The name goes in the message
+  # and data.
+  - uses: record-audit-event
+    as: audit-approved
+    if: ${{ success() && vars.releaseType == 'normal' }}
+    retry:
+      errorThreshold: 3
+    config:
+      type: approved
+      message: >-
+        Prod release of Freight ${{ ctx.targetFreight.alias }} approved through
+        ${{ task.outputs['change-request'].key }}, moved to
+        ${{ vars.approvedStatus }} by
+        ${{ task.outputs.approval?.transition?.author?.displayName ?? 'unknown (see the ticket history)' }}.
+        Checks passed: ${{ vars.checksPassed }}.
+      data:
+        jiraIssue: ${{ quote(task.outputs['change-request'].key) }}
+        jiraStatus: ${{ quote(vars.approvedStatus) }}
+        jiraApprover: ${{ quote(task.outputs.approval?.transition?.author?.displayName ?? 'unknown') }}
+        jiraApproverAccountId: ${{ quote(task.outputs.approval?.transition?.author?.accountId ?? 'unknown') }}
+        approvedAt: ${{ quote(task.outputs.approval?.transition?.created ?? 'unknown') }}
+
+  - uses: compose-output
+    as: output
+    if: ${{ success() && vars.releaseType == 'normal' }}
+    config:
+      approvedBy: ${{ quote(task.outputs.approval?.transition?.author?.displayName ?? 'unknown (see the ticket history)') }}
+      change: ${{ task.outputs['change-request'].key }}

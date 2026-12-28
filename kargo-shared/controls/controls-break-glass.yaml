@@ -1,0 +1,280 @@
+# controls-break-glass: the emergency path of a prod Stage. The release checks run
+# but only report, someone in breakGlassGroup must authorize the release, and it
+# is recorded for review: an audit event, a record on the Freight and, if
+# wanted, an incident.
+# Runs only for emergency releases; a normal one uses controls-checks and a gate.
+# The five checks (six steps) are copies of the ones in controls-checks,
+# comments included, and verify.sh compares them. Where a comment there says a result blocks, here
+# it is only reported. CI evidence waits 1m instead of 10m.
+# Set each check to "on" or "off", in quotes (a bare on is a YAML boolean).
+# Outputs: authorizedBy and incident (the number, the ticket key, or none).
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ClusterPromotionTask
+metadata:
+  name: controls-break-glass
+spec:
+  vars:
+  - name: imageRepo
+  # The five checks: "on" or "off".
+  - name: imageScan
+  - name: policyCheck
+  - name: ciEvidence
+  - name: secretScan
+  - name: signature
+  # The answers from controls-release-form: type, requestedBy and note.
+  - name: releaseType
+  - name: requestedBy
+  - name: note
+  # The group that may authorize, as it appears in the user's groups claim.
+  - name: breakGlassGroup
+  # Policy check: files the caller has already cloned and rendered.
+  - name: policy
+    value: none
+  - name: manifests
+    value: none
+  # CI evidence and secret scan: the GitHub repo the image is built from.
+  - name: sourceRepo
+    value: none
+  # One check run to look at. none means every check run on the commit.
+  - name: ciCheckName
+    value: none
+  - name: secretScanPath
+    value: .
+  - name: githubTokenSecret
+    value: github-pr-token
+  # Signature: regular expression for the signing workflow's identity.
+  - name: signatureIdentity
+    value: none
+  - name: signatureIssuer
+    value: https://token.actions.githubusercontent.com
+  # Where to raise an incident: none, servicenow or jira.
+  - name: incident
+    value: none
+  # Shared secrets with the ServiceNow and the Jira credentials.
+  - name: snowSecret
+    value: kargo-step-snow
+  - name: jiraSecret
+    value: jira-access-secret
+  # Jira project key.
+  - name: jiraProject
+    value: CHANGE
+  steps:
+  # A mistyped setting stops the promotion; it never turns a check off.
+  # Not limited by release type, so a bad releaseType can't skip both paths.
+  # An input that is none, empty or missing counts as not given.
+  # CI evidence needs a github.com sourceRepo: the request URL is built from
+  # it, so the GitHub token is only ever sent to api.github.com.
+  # The check name goes into a URL as typed, so it must be URL-safe.
+  - uses: fail
+    as: validate
+    if: >-
+      ${{ success() && (vars.imageScan not in ['on', 'off']
+      || vars.policyCheck not in ['on', 'off']
+      || vars.ciEvidence not in ['on', 'off']
+      || vars.secretScan not in ['on', 'off']
+      || vars.signature not in ['on', 'off']
+      || vars.releaseType not in ['normal', 'emergency']
+      || vars.incident not in ['none', 'servicenow', 'jira']
+      || (vars.policyCheck == 'on' && (trim(string(vars.policy ?? 'none')) in ['', 'none']
+      || trim(string(vars.manifests ?? 'none')) in ['', 'none']))
+      || (vars.ciEvidence == 'on' && !(string(vars.sourceRepo ?? 'none') startsWith 'https://github.com/'))
+      || (vars.secretScan == 'on' && trim(string(vars.sourceRepo ?? 'none')) in ['', 'none'])
+      || (vars.signature == 'on' && trim(string(vars.signatureIdentity ?? 'none')) in ['', 'none'])
+      || (vars.ciCheckName != 'none' && !(vars.ciCheckName matches '^[A-Za-z0-9._~-]+$'))) }}
+    config:
+      message: >-
+        controls-break-glass has a bad setting. imageScan, policyCheck,
+        ciEvidence, secretScan and signature must each be "on" or "off".
+        releaseType must be normal or emergency. incident must be none,
+        servicenow or jira. policyCheck needs policy and manifests. ciEvidence
+        needs a sourceRepo that starts with https://github.com/. secretScan
+        needs sourceRepo. signature needs signatureIdentity.
+        ciCheckName may only have letters, digits and . _ ~ - characters.
+
+  # Image scan: no CRITICAL CVEs in the image being released.
+  - uses: trivy-image
+    as: image-scan
+    if: ${{ success() && vars.releaseType == 'emergency' && vars.imageScan == 'on' }}
+    continueOnError: true
+    config:
+      image: ${{ vars.imageRepo }}:${{ imageFrom(vars.imageRepo).Tag }}
+
+  # Policy check: the rendered prod manifests pass the caller's policies.
+  - uses: kyverno-policy-apply
+    as: policy-check
+    if: ${{ success() && vars.releaseType == 'emergency' && vars.policyCheck == 'on' }}
+    continueOnError: true
+    config:
+      policy: ${{ vars.policy }}
+      resource: ${{ vars.manifests }}
+
+  # CI evidence: every GitHub check run on the image's source commit succeeded.
+  # The source commit comes from the image's OCI revision annotation, which
+  # must be on the image manifest and on the index; a config label isn't read.
+  # No check runs means no evidence, which blocks. Still-running checks are
+  # waited for.
+  # A commit with more than 100 check runs blocks: only the first 100 can be read.
+  # Keep the URL on one line: folding it would put spaces in it.
+  - uses: http
+    as: ci-evidence
+    if: ${{ success() && vars.releaseType == 'emergency' && vars.ciEvidence == 'on' }}
+    continueOnError: true
+    retry:
+      timeout: 1m
+    config:
+      method: GET
+      url: "${{ replace(trimSuffix(vars.sourceRepo, '.git'), 'https://github.com/', 'https://api.github.com/repos/') }}/commits/${{ imageFrom(vars.imageRepo).Annotations['org.opencontainers.image.revision'] }}/check-runs?per_page=100${{ vars.ciCheckName == 'none' ? '' : '&check_name=' + vars.ciCheckName }}"
+      headers:
+      - name: Authorization
+        value: Bearer ${{ sharedSecret(vars.githubTokenSecret).token }}
+      - name: Accept
+        value: application/vnd.github+json
+      - name: X-GitHub-Api-Version
+        value: "2022-11-28"
+      successExpression: >-
+        response.status == 200 && response.body.total_count > 0
+        && response.body.total_count <= 100
+        && all(response.body.check_runs, {.status == 'completed' && .conclusion in ['success', 'neutral', 'skipped']})
+      failureExpression: >-
+        response.status != 200 || response.body.total_count == 0
+        || response.body.total_count > 100
+        || any(response.body.check_runs, {.conclusion in ['failure', 'cancelled', 'timed_out', 'action_required', 'stale']})
+      outputs:
+      - name: checkRuns
+        fromExpression: response.body.total_count
+
+  # Secret scan: gitleaks on the source commit the image was built from.
+  - uses: git-clone
+    as: clone-release-source
+    if: ${{ success() && vars.releaseType == 'emergency' && vars.secretScan == 'on' }}
+    continueOnError: true
+    config:
+      repoURL: ${{ vars.sourceRepo }}
+      checkout:
+      - commit: ${{ imageFrom(vars.imageRepo).Annotations['org.opencontainers.image.revision'] }}
+        path: ./release-source
+  - uses: gitleaks-scan
+    as: secret-scan
+    if: ${{ success() && vars.releaseType == 'emergency' && vars.secretScan == 'on' }}
+    continueOnError: true
+    config:
+      path: ./release-source/${{ vars.secretScanPath }}
+
+  # Signature: the image was signed by the CI workflow (cosign keyless).
+  - uses: cosign-verify
+    as: signature
+    if: ${{ success() && vars.releaseType == 'emergency' && vars.signature == 'on' }}
+    continueOnError: true
+    config:
+      image: ${{ vars.imageRepo }}:${{ imageFrom(vars.imageRepo).Tag }}
+      identityRegexp: ${{ vars.signatureIdentity }}
+      issuer: ${{ vars.signatureIssuer }}
+
+  # Nothing goes further until someone in the break-glass group approves. A
+  # rejection stops the promotion.
+  - uses: wait-for-approval
+    as: break-glass-approval
+    if: ${{ success() && vars.releaseType == 'emergency' }}
+    config:
+      approvers:
+      - claim: groups
+        value: ${{ vars.breakGlassGroup }}
+        required: true
+
+  - uses: snow-create
+    as: incident-snow
+    if: ${{ success() && vars.releaseType == 'emergency' && vars.incident == 'servicenow' }}
+    config:
+      credentials:
+        sharedSecretName: ${{ vars.snowSecret }}
+        type: basic
+      tableName: incident
+      parameters:
+        short_description: Break-glass prod release of ${{ vars.imageRepo }}:${{ imageFrom(vars.imageRepo).Tag }}
+        description: >-
+          Emergency release requested by ${{ vars.requestedBy }}, authorized by
+          ${{ task.outputs['break-glass-approval'].responses[0].user }}.
+          Reason: ${{ vars.note }}. Kargo promotion: ${{ ctx.promotion }}.
+          Review why the controls were bypassed.
+        impact: "2"
+        urgency: "2"
+
+  # The create step itself records the ticket key on the Freight, under the name
+  # in issueAlias. Keep issueAlias: without it the key goes where the change gate
+  # keeps its ticket, and this incident would pass for an approved change.
+  - uses: jira
+    as: incident-jira
+    if: ${{ success() && vars.releaseType == 'emergency' && vars.incident == 'jira' }}
+    config:
+      credentials:
+        sharedSecretName: ${{ vars.jiraSecret }}
+      createIssue:
+        projectKey: ${{ vars.jiraProject }}
+        issueType: Task
+        issueAlias: break-glass-incident
+        summary: Break-glass prod release of ${{ vars.imageRepo }}:${{ imageFrom(vars.imageRepo).Tag }}
+        description: >-
+          Emergency release requested by ${{ vars.requestedBy }}, authorized by
+          ${{ task.outputs['break-glass-approval'].responses[0].user }}.
+          Reason: ${{ vars.note }}. Kargo promotion: ${{ ctx.promotion }}.
+          Review why the controls were bypassed.
+
+  # At most one of the two incident steps ran, so both are read with ?.
+  - uses: record-audit-event
+    as: audit-break-glass
+    if: ${{ success() && vars.releaseType == 'emergency' }}
+    retry:
+      errorThreshold: 3
+    config:
+      type: break-glass
+      message: >-
+        EMERGENCY prod release of Freight ${{ ctx.targetFreight.alias }}
+        requested by ${{ vars.requestedBy }} and authorized by
+        ${{ task.outputs['break-glass-approval'].responses[0].user }}.
+        Reason: ${{ vars.note }}.
+        ${{ vars.incident == 'none' ? '' : 'Incident ' + string(task.outputs['incident-snow']?.number
+        ?? task.outputs['incident-jira']?.key) + '. ' }}Checks (${{ let names = filter([
+        vars.imageScan == 'on' ? 'image scan' : '',
+        vars.policyCheck == 'on' ? 'policy check' : '',
+        vars.ciEvidence == 'on' ? 'CI evidence' : '',
+        vars.secretScan == 'on' ? 'secret scan' : '',
+        vars.signature == 'on' ? 'signature' : ''
+        ], {# != ''}); len(names) == 0 ? 'none' : join(names, ', ') }})
+        ran in report-only mode; see promotion ${{ ctx.promotion }}. Needs review.
+      actor: ${{ vars.requestedBy }}
+
+  # The review record on the Freight, shown in the Kargo UI. The quote
+  # marks keep the reason exactly as typed; quote() would add escapes.
+  - uses: set-metadata
+    as: break-glass-record
+    if: ${{ success() && vars.releaseType == 'emergency' }}
+    config:
+      updates:
+      - kind: Freight
+        name: ${{ ctx.targetFreight.name }}
+        values:
+          prod-release: emergency
+          prod-promotion: ${{ ctx.promotion }}
+          break-glass-requested-by: ${{ quote(vars.requestedBy) }}
+          break-glass-authorized-by: ${{ quote(task.outputs['break-glass-approval'].responses[0].user) }}
+          break-glass-reason: ${{ '"' + string(vars.note) + '"' }}
+          break-glass-review: pending
+
+  # ServiceNow only: the Jira create step records its own key. A separate step
+  # because set-metadata can't leave a key out when there is no incident.
+  - uses: set-metadata
+    as: incident-record
+    if: ${{ success() && vars.releaseType == 'emergency' && vars.incident == 'servicenow' }}
+    config:
+      updates:
+      - kind: Freight
+        name: ${{ ctx.targetFreight.name }}
+        values:
+          break-glass-incident: ${{ task.outputs['incident-snow'].number }}
+
+  - uses: compose-output
+    as: output
+    if: ${{ success() && vars.releaseType == 'emergency' }}
+    config:
+      authorizedBy: ${{ task.outputs['break-glass-approval'].responses[0].user }}
+      incident: ${{ task.outputs['incident-snow']?.number ?? task.outputs['incident-jira']?.key ?? 'none' }}
