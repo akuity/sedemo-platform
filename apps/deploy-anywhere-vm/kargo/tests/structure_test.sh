@@ -68,12 +68,16 @@ if [ -z "$missing_c" ]; then ok "every outputs.converge.* used by Stages is comp
 # sequences and combined with `and`.
 app="$dir/.."
 script="$app/scripts/new-freight.sh"
-docs() { yq -o=json '.' "$1" | jq -s '.'; }
+# docs <file, or directory for all of its manifests>
+docs() {
+  if [ -d "$1" ]; then set -- "$1"/*.yaml; fi
+  yq -o=json '.' "$@" | jq -s '.'
+}
 manifests=("$dir"/*.yaml)
 for f in project warehouses tasks stages; do
   [ -f "$dir/$f.yaml" ] || not_ok "kargo/$f.yaml exists"
 done
-# assert <description> <file> <jq filter over the array of documents>
+# assert <description> <file or directory> <jq filter over the array of documents>
 assert() {
   local out
   if out="$(docs "$2" 2>&1 | jq -e "$3" 2>&1)" && [ "$out" = true ]; then ok "$1"; else not_ok "$1" "$out"; fi
@@ -83,10 +87,10 @@ assert() {
 old="$(grep -rniE 'vm-demo|proxmox|vmid|team-ada|homelab' --exclude-dir=tests "$dir" "$app/env" 2>&1 || true)"
 if [ -d "$app/env" ] && [ -z "$old" ]; then ok "a: no reference to the old demo in kargo/ or env/"; else not_ok "a: no reference to the old demo in kargo/ or env/" "$old"; fi
 
-# b. The Stages, their namespace and their shard.
-assert "b: Stages are dev, qa, sit, uat, prod on shard sedemo-primary" "$dir/stages.yaml" '
+# b. and p11. The Stages, their namespace and their shard.
+assert "b, p11: Stages are dev, qa, sit, uat, prod, wake, sleep on shard sedemo-primary" "$dir/stages.yaml" '
   [.[] | select(.kind == "Stage")]
-  | (map(.metadata.name) | sort) == ["dev","prod","qa","sit","uat"]
+  | (map(.metadata.name) | sort) == ["dev","prod","qa","sit","sleep","uat","wake"]
     and all(.[]; .spec.shard == "sedemo-primary" and .metadata.namespace == "deploy-anywhere-vm")'
 
 for stage in dev qa sit uat prod; do
@@ -150,7 +154,7 @@ else
 fi
 if [ -f "$script" ] && ! grep -q 'aws-destroy' "$script"; then ok "l: new-freight.sh does not name aws-destroy.yml"; else not_ok "l: new-freight.sh does not name aws-destroy.yml"; fi
 for f in "${manifests[@]}"; do
-  assert "l: ${f##*/} does not name aws-destroy.yml" "$f" 'length > 0 and ([.. | strings | select(contains("aws-destroy"))] == [])'
+  assert "l, p10: ${f##*/} does not name aws-destroy.yml" "$f" 'length > 0 and ([.. | strings | select(contains("aws-destroy"))] == [])'
 done
 
 # j. Every images/ path is under aws/.
@@ -162,11 +166,81 @@ for f in "${manifests[@]}" "$app"/env/*/*; do
 done
 if [ -z "$bad" ]; then ok "j: every images/ path is under aws/"; else not_ok "j: every images/ path is under aws/" "$bad"; fi
 
-# k. Only dev and qa promote automatically, each by plain name, so a Stage
+# k. and p4. Only dev and qa promote automatically, each by plain name, so a Stage
 # added later never does.
-assert "k: only dev and qa auto-promote, by plain name" "$dir/project.yaml" '
+assert "k, p4: only dev and qa auto-promote, by plain name" "$dir/project.yaml" '
   [.[] | select(.kind == "ProjectConfig") | .spec.promotionPolicies[] | select(.autoPromotionEnabled == true)]
   | (map(.stageSelector.name) | sort) == ["dev","qa"] and all(.[]; (.stageSelector | keys) == ["name"])'
+
+# --- p: Stages wake and sleep start and stop the demo, outside the chain ---
+# shellcheck disable=SC2016 # ${{ }} is a Kargo expression, $n a jq variable
+{
+defs='
+  def stage($n): .[] | select(.kind == "Stage" and .metadata.name == $n);
+  def steps($n): [stage($n) | .spec.promotionTemplate.spec.steps[]];
+  def step($n; $uses): steps($n)[] | select(.uses == $uses);
+'
+assert "p1: Warehouse power watches only the two workflow files on main" "$dir/warehouses.yaml" '
+  [.[] | select(.metadata.name == "power") | .spec | [.interval, .subscriptions]]
+  == [["5m0s", [{git: {
+      repoURL: "https://github.com/akuity/sedemo-vm-infra", branch: "main", discoveryLimit: 1,
+      includePaths: [".github/workflows/aws-wake.yml", ".github/workflows/aws-sleep.yml"]}}]]]'
+assert "p3: no other Stage requests power, and none has wake or sleep upstream" "$dir/stages.yaml" '
+  [.[] | select(.kind == "Stage")]
+  | ([.[] | select(any(.spec.requestedFreight[]; .origin.name == "power")) | .metadata.name] | sort) == ["sleep","wake"]
+    and ([.[].spec.requestedFreight[].sources.stages[]? | select(. == "wake" or . == "sleep")] == [])'
+
+for stage in wake sleep; do
+  assert "p2: $stage requests only Warehouse power, direct" "$dir/stages.yaml" "$defs"'
+    [stage("'"$stage"'") | .spec.requestedFreight]
+    == [[{origin: {kind: "Warehouse", name: "power"}, sources: {direct: true}}]]'
+  assert "p5: $stage has no verification" "$dir/stages.yaml" "$defs"'
+    [stage("'"$stage"'") | .spec | has("verification")] == [false]'
+  assert "p6, p7: $stage only dispatches a workflow and waits for it" "$dir/stages.yaml" "$defs"'
+    [steps("'"$stage"'")[].uses] == ["gha-dispatch-workflow","gha-wait-for-workflow"]'
+  assert "p8: $stage dispatches on main, timeout 120, never retried" "$dir/stages.yaml" "$defs"'
+    [step("'"$stage"'"; "gha-dispatch-workflow") | [.as, .config.repoURL, .config.ref, .config.timeout, has("retry")]]
+    == [["dispatch", "https://github.com/akuity/sedemo-vm-infra", "main", 120, false]]'
+  assert "p9: $stage waits up to 120m for its own run to succeed" "$dir/stages.yaml" "$defs"'
+    [step("'"$stage"'"; "gha-wait-for-workflow") | [.retry, .config]]
+    == [[{timeout: "120m", errorThreshold: 3}, {
+        repoURL: "https://github.com/akuity/sedemo-vm-infra", runID: "${{ outputs.dispatch.runID }}",
+        expectedConclusion: "success", pollInterval: "15s"}]]'
+  assert "p12: $stage cannot deploy: no task, no converge, no ref" "$dir/stages.yaml" "$defs"'
+    [stage("'"$stage"'") | .spec | (any(.. | objects; has("task")))
+      or (tojson | test("aws-converge|vm-converge|platform_ref|platformRef|rendered/"))] == [false]'
+done
+assert "p6: wake dispatches aws-wake.yml with no inputs" "$dir/stages.yaml" "$defs"'
+  [step("wake"; "gha-dispatch-workflow") | .config | [.workflowFile, has("inputs")]] == [["aws-wake.yml", false]]'
+assert "p7: sleep dispatches aws-sleep.yml with now true" "$dir/stages.yaml" "$defs"'
+  [step("sleep"; "gha-dispatch-workflow") | .config | [.workflowFile, .inputs]] == [["aws-sleep.yml", {now: "true"}]]'
+tag="$(yq 'select(.metadata.name == "sleep") | .spec.promotionTemplate.spec.steps[] | select(.uses == "gha-dispatch-workflow") | .config.inputs.now | tag' "$dir/stages.yaml" 2>&1)"
+if [ "$tag" = '!!str' ]; then ok "p7: sleep sends now as a YAML string"; else not_ok "p7: sleep sends now as a YAML string" "tag: $tag"; fi
+
+# p12. Only a promotion deploys, always with an explicit ref.
+assert "p12: only vm-converge dispatches aws-converge.yml, with platform_ref from vars" "$dir" '
+  [.[] | [.kind, .metadata.name] as $owner | .. | objects
+    | select(.uses == "gha-dispatch-workflow" and (.config.workflowFile | tostring | contains("aws-converge")))
+    | [$owner, (.config.inputs // {} | keys), .config.inputs.platform_ref]]
+  == [[["PromotionTask", "vm-converge"], ["platform_ref", "stage"], "${{ vars.platformRef }}"]]'
+assert "p12: every Stage that runs vm-converge passes a platformRef" "$dir/stages.yaml" '
+  [.[] | select(.kind == "Stage") | .metadata.name as $n | .spec.promotionTemplate.spec.steps[]
+    | select(.task.name == "vm-converge")
+    | {stage: $n, refs: [.vars[]? | select(.name == "platformRef") | .value]}]
+  | if length > 0 and all(.[]; .refs | length == 1 and (.[0] | type == "string" and test("\\S"))) then true
+    else . end'
+
+# Kargo skips a step after a failure only when the step has no `if`: any `if`
+# replaces that default. So the step that deploys prod must have none.
+assert "prod: vm-converge has no if, so it never runs after a failed step" "$dir/stages.yaml" "$defs"'
+  [steps("prod")[] | select(.task.name == "vm-converge") | .if] == [null]'
+# With a PR, the ref is its merge commit. render.commit is used only when the
+# render changed nothing and there is no PR: it is then the branch head.
+assert "prod: platformRef is the merge commit of the PR" "$dir/stages.yaml" "$defs"'
+  [steps("prod")[] | select(.as == "merged") | .uses] == ["git-wait-for-pr"]
+  and ([steps("prod")[] | select(.task.name == "vm-converge") | .vars[] | select(.name == "platformRef") | .value]
+    == ["${{ outputs.render.changed ? outputs.merged?.commit : outputs.render.commit }}"])'
+}
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

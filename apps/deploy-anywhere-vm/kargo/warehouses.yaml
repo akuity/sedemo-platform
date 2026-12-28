@@ -1,6 +1,6 @@
-# Two Warehouses, so app/config changes and base-image changes become
-# separate Freight and can be promoted independently. Every Stage requests
-# Freight from both.
+# Two release Warehouses, so app/config changes and base-image changes become
+# separate Freight and can be promoted independently. Every Stage from dev to
+# prod requests Freight from both. A third, power, feeds only wake and sleep.
 #
 # app: the existing rollouts-app image (tags like 50-blue; the suffix is the
 # color the app paints) plus the config chart that renders the app's
@@ -42,3 +42,21 @@ spec:
       repoURL: https://github.com/akuity/sedemo-vm-infra
       includePaths:
       - aws/images
+---
+# power: the version of the two workflows that start and stop the demo. Only
+# Stages wake and sleep request it, and the same Freight is promoted each time.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: power
+  namespace: deploy-anywhere-vm
+spec:
+  interval: 5m0s
+  subscriptions:
+  - git:
+      repoURL: https://github.com/akuity/sedemo-vm-infra
+      branch: main
+      discoveryLimit: 1
+      includePaths:
+      - .github/workflows/aws-wake.yml
+      - .github/workflows/aws-sleep.yml
