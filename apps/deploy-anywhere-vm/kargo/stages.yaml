@@ -1,6 +1,9 @@
 # Pipeline: dev -> qa -> sit -> uat -> prod.
 #
-# Every Stage:
+# Stages wake and sleep, at the end of this file, are outside the pipeline:
+# they start and stop the VMs, by hand only, and never deploy.
+#
+# Every Stage in the pipeline:
 #   - runs on the `sedemo-primary` shard, whose cluster is in the same VPC as
 #     the VMs (verification depends on that);
 #   - requests Freight from both Warehouses (app, base-image);
@@ -584,3 +587,67 @@ spec:
           commentOnIssue:
             issueKey: ${{ outputs.change.key }}
             body: "Deployed ${{ outputs.render.appVersion }} on base ${{ outputs.render.baseTemplate }} to deploy-anywhere-vm-prod-1, deploy-anywhere-vm-prod-2 (rolling) and verified. App: ${{ outputs.converge.appLinks }}. Promotion: ${{ ctx.promotion }}."
+---
+# wake: starts the VMs that exist and waits until they are healthy. It never
+# changes what is deployed.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: wake
+  namespace: deploy-anywhere-vm
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin: {kind: Warehouse, name: power}
+    sources: {direct: true}
+  promotionTemplate:
+    spec:
+      steps:
+      - uses: gha-dispatch-workflow   # no retry on this step: a retry could start a second run
+        as: dispatch
+        config:
+          repoURL: https://github.com/akuity/sedemo-vm-infra
+          workflowFile: aws-wake.yml
+          ref: main
+          timeout: 120
+      - uses: gha-wait-for-workflow
+        as: wait
+        retry: {timeout: 120m, errorThreshold: 3}
+        config:
+          repoURL: https://github.com/akuity/sedemo-vm-infra
+          runID: ${{ outputs.dispatch.runID }}
+          expectedConclusion: success
+          pollInterval: 15s
+---
+# sleep: stops every VM now, without the grace period that protects a running
+# verification.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: sleep
+  namespace: deploy-anywhere-vm
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin: {kind: Warehouse, name: power}
+    sources: {direct: true}
+  promotionTemplate:
+    spec:
+      steps:
+      - uses: gha-dispatch-workflow   # no retry on this step: a retry could start a second run
+        as: dispatch
+        config:
+          repoURL: https://github.com/akuity/sedemo-vm-infra
+          workflowFile: aws-sleep.yml
+          ref: main
+          inputs:
+            now: "true"   # keep it a string; Kargo sends it to GitHub unchanged
+          timeout: 120
+      - uses: gha-wait-for-workflow
+        as: wait
+        retry: {timeout: 120m, errorThreshold: 3}
+        config:
+          repoURL: https://github.com/akuity/sedemo-vm-infra
+          runID: ${{ outputs.dispatch.runID }}
+          expectedConclusion: success
+          pollInterval: 15s
