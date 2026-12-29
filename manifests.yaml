@@ -11,10 +11,6 @@ data:
         "eddies": {
           "name": "Eddie's Dashboard",
           "projects": {
-            "demo-rollouts": {
-              "displayName": "Rollouts Demo",
-              "warehouse": "demo-rollouts"
-            },
             "sedemo-app-demo": {
               "warehouse": "sedemo-app-demo"
             },
@@ -22,6 +18,23 @@ data:
               "warehouse": "sedemo-app-oct"
             },
             "team-eddie": {}
+          }
+        },
+        "golden-path": {
+          "name": "Golden Path",
+          "projects": {
+            "golden-path-checkout": {
+              "displayName": "checkout",
+              "warehouse": "golden-path-checkout"
+            },
+            "golden-path-payments": {
+              "displayName": "payments",
+              "warehouse": "golden-path-payments"
+            },
+            "golden-path-reports": {
+              "displayName": "reports",
+              "warehouse": "golden-path-reports"
+            }
           }
         },
         "shared": {
@@ -42,7 +55,7 @@ data:
           }
         }
       },
-      "defaultDashboard": "shared",
+      "defaultDashboard": "golden-path",
       "kargo": {
         "tokenEnv": "KARGO_TOKEN",
         "url": "https://kargo.akpdemoapps.link"
@@ -77,10 +90,10 @@ spec:
         app: dashboard-app
       annotations:
         # The app reads its config once at startup; a config change rolls the pods.
-        checksum/config: 88c17973ee9fc2852ff938414d19426cb782221004947c0b5a82f61fd7a030b3
+        checksum/config: b291f5fa164d25b2b8723f11f8185ddfe8fcb779ebcf400acfe1926f7b1bfd38
     spec:
       containers:
-        - image: "ghcr.io/akuity/sedemo-monorepo-kargo-dashboard:13"
+        - image: "ghcr.io/akuity/sedemo-monorepo-kargo-dashboard:14"
           name: dashboard-app
           ports:
             - containerPort: 8080
