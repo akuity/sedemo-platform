@@ -234,6 +234,41 @@ assert "p12: every Stage that runs vm-converge passes a platformRef" "$dir/stage
 # replaces that default. So the step that deploys prod must have none.
 assert "prod: vm-converge has no if, so it never runs after a failed step" "$dir/stages.yaml" "$defs"'
   [steps("prod")[] | select(.task.name == "vm-converge") | .if] == [null]'
+# The same rule for every step that has an `if`: success() comes first, so a
+# failed step ends the promotion, and outputs that a failed step never set are
+# not read. A skipped step is not a failure, nor is one with continueOnError.
+# IF_EXCEPTIONS lists the steps that must run after a failure, each as
+# {"kind","object","step","reason"}. There are none.
+export IF_EXCEPTIONS='[]'
+defs_if='
+  def ifs: [.[] | select(.kind == "Stage" or .kind == "PromotionTask")
+    | {kind, object: .metadata.name} as $o
+    | (if .kind == "Stage" then .spec.promotionTemplate.spec.steps else .spec.steps end)[]?
+    | select(has("if")) | $o + {step: (.as // .uses), if: (.if | tostring)}];
+  def id: "\(.kind)/\(.object)/\(.step)";
+  def form: "^\\$\\{\\{ success\\(\\) && \\((?<cond>.+)\\) \\}\\}$";
+  def same($want): . as $got | if $got == $want then true
+    else {unexpected: ($got - $want), missing: ($want - $got)} end;
+  def conditions: ("outputs.render.changed") as $changed
+    | [("uat", "prod") as $s | ("pr-push", "open-pr", "merged", "pr-info", "audit-pr-merged")
+        | {id: "Stage/\($s)/\(.)", cond: $changed}]
+      + [{id: "Stage/prod/infra-prev", cond:
+            ("outputs.render.prevInfraCommit != \u0027\u0027 && "
+              + "outputs.render.prevInfraCommit != outputs.render.infraCommit")},
+         {id: "PromotionTask/vm-render/fail", cond:
+            ("(task.outputs.base.template ?? \u0027\u0027) == \u0027\u0027 || "
+              + "(task.outputs.base.ami_id ?? \u0027\u0027) == \u0027\u0027")}]
+    | sort_by(.id);
+'
+assert "s1: every if starts with success() &&, so no step runs after a failure" "$dir" "$defs_if"'
+  (env.IF_EXCEPTIONS | fromjson) as $exceptions
+  | [$exceptions[] | select([.kind, .object, .step, .reason] | all(.[]; type == "string" and test("\\S")) | not)] as $incomplete
+  | [ifs[] | select(.if | test(form) | not) | select(id as $id | any($exceptions[]; id == $id) | not)] as $bad
+  | if $incomplete == [] and $bad == [] then true else {bad: $bad, incomplete: $incomplete} end'
+assert "s2: exactly the twelve known steps have an if" "$dir" "$defs_if"'
+  [ifs[] | id] | sort | same([conditions[].id])'
+assert "s3: the condition after success() is unchanged on each of them" "$dir" "$defs_if"'
+  [ifs[] | {id: id, cond: ((.if | capture(form) | .cond) // .if)}] | sort_by(.id) | same([conditions[]])'
 # With a PR, the ref is its merge commit. render.commit is used only when the
 # render changed nothing and there is no PR: it is then the branch head.
 assert "prod: platformRef is the merge commit of the PR" "$dir/stages.yaml" "$defs"'
