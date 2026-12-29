@@ -17,7 +17,9 @@
 #
 # When a re-promotion renders identical files (autoRollback, retries) the
 # commit is a no-op: direct stages push nothing new, PR stages skip the PR,
-# and every stage still converges the branch head.
+# and each of these five Stages still converges the unchanged branch head:
+# dev, qa, sit the commit git-push reports, uat, prod the head vm-render
+# checked out. wake and sleep render and converge nothing.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:
@@ -220,13 +222,13 @@ spec:
       # deploy pin (app version, artifact, base template).
       - uses: git-push
         as: pr-push
-        if: ${{ outputs.render.changed }}
+        if: ${{ success() && (outputs.render.changed) }}
         config:
           path: ./out
           generateTargetBranch: true
       - uses: git-open-pr
         as: open-pr
-        if: ${{ outputs.render.changed }}
+        if: ${{ success() && (outputs.render.changed) }}
         config:
           repoURL: https://github.com/akuity/sedemo-platform
           sourceBranch: ${{ outputs['pr-push'].branch }}
@@ -243,7 +245,7 @@ spec:
             aws-converge.yml for `uat` against the merge commit.
       - uses: git-wait-for-pr
         as: merged
-        if: ${{ outputs.render.changed }}
+        if: ${{ success() && (outputs.render.changed) }}
         config:
           repoURL: https://github.com/akuity/sedemo-platform
           prNumber: ${{ outputs['open-pr'].pr.id }}
@@ -251,7 +253,7 @@ spec:
       # reports merged_by; the PR lives in this public repo.
       - uses: http
         as: pr-info
-        if: ${{ outputs.render.changed }}
+        if: ${{ success() && (outputs.render.changed) }}
         retry:
           errorThreshold: 3
         config:
@@ -267,7 +269,7 @@ spec:
             fromExpression: response.body.html_url
       - uses: record-audit-event
         as: audit-pr-merged
-        if: ${{ outputs.render.changed }}
+        if: ${{ success() && (outputs.render.changed) }}
         retry:
           errorThreshold: 3
         config:
@@ -328,13 +330,13 @@ spec:
         as: render
       - uses: git-push
         as: pr-push
-        if: ${{ outputs.render.changed }}
+        if: ${{ success() && (outputs.render.changed) }}
         config:
           path: ./out
           generateTargetBranch: true
       - uses: git-open-pr
         as: open-pr
-        if: ${{ outputs.render.changed }}
+        if: ${{ success() && (outputs.render.changed) }}
         config:
           repoURL: https://github.com/akuity/sedemo-platform
           sourceBranch: ${{ outputs['pr-push'].branch }}
@@ -355,7 +357,7 @@ spec:
       # the config chart, and the base image's OS packages.
       - uses: git-clone
         as: infra-prev
-        if: ${{ outputs.render.prevInfraCommit != '' && outputs.render.prevInfraCommit != outputs.render.infraCommit }}
+        if: ${{ success() && (outputs.render.prevInfraCommit != '' && outputs.render.prevInfraCommit != outputs.render.infraCommit) }}
         config:
           repoURL: https://github.com/akuity/sedemo-vm-infra
           checkout:
@@ -538,7 +540,7 @@ spec:
             issue: https://eddiewebb.atlassian.net/browse/${{ outputs.change.key }}
       - uses: git-wait-for-pr
         as: merged
-        if: ${{ outputs.render.changed }}
+        if: ${{ success() && (outputs.render.changed) }}
         config:
           repoURL: https://github.com/akuity/sedemo-platform
           prNumber: ${{ outputs['open-pr'].pr.id }}
@@ -546,7 +548,7 @@ spec:
       # reports merged_by; the PR lives in this public repo.
       - uses: http
         as: pr-info
-        if: ${{ outputs.render.changed }}
+        if: ${{ success() && (outputs.render.changed) }}
         retry:
           errorThreshold: 3
         config:
@@ -562,7 +564,7 @@ spec:
             fromExpression: response.body.html_url
       - uses: record-audit-event
         as: audit-pr-merged
-        if: ${{ outputs.render.changed }}
+        if: ${{ success() && (outputs.render.changed) }}
         retry:
           errorThreshold: 3
         config:
@@ -619,8 +621,9 @@ spec:
           expectedConclusion: success
           pollInterval: 15s
 ---
-# sleep: stops every VM now, without the grace period that protects a running
-# verification.
+# sleep: stops every VM without the grace period that protects a running
+# verification (`now`). It is not always immediate: the run still waits for a
+# converge or wake that holds a stage's lock.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:

@@ -103,7 +103,7 @@ spec:
   # aws/images/base.json is a placeholder ({}) until the first bake; refuse that
   # Freight instead of rendering a deploy pin with no AMI.
   - uses: fail
-    if: ${{ (task.outputs.base.template ?? '') == '' || (task.outputs.base.ami_id ?? '') == '' }}
+    if: ${{ success() && ((task.outputs.base.template ?? '') == '' || (task.outputs.base.ami_id ?? '') == '') }}
     config:
       message: >-
         aws/images/base.json at this base-image Freight has no template or
