@@ -242,5 +242,64 @@ assert "prod: platformRef is the merge commit of the PR" "$dir/stages.yaml" "$de
     == ["${{ outputs.render.changed ? outputs.merged?.commit : outputs.render.commit }}"])'
 }
 
+# --- r: the README, and the design and plan it must agree with ---
+readme="$app/README.md"
+root="$app/../.."
+# flat <file>: the text on one line, so a wrapped sentence still matches.
+flat() { tr -s '[:space:]' ' ' 2>/dev/null <"$1"; }
+# section <heading>: the README lines under "## <heading>", up to the next one.
+section() { awk -v h="## $1" '/^## /{on = ($0 == h); next} on' "$readme" 2>/dev/null; }
+# items <heading>: how many top-level list items the section has.
+items() { section "$1" | grep -cE '^([0-9]+\.|[-*]) ' || true; }
+# has <description> <text> <wanted>...: every wanted string is in the text.
+has() {
+  local desc="$1" text="$2" want lost=""
+  shift 2
+  for want in "$@"; do [[ "$text" == *"$want"* ]] || lost="$lost$want"$'\n'; done
+  if [ -z "$lost" ]; then ok "$desc"; else not_ok "$desc" "missing: $lost"; fi
+}
+# hasnt <description> <file> <unwanted>...: the file exists and has none of them.
+hasnt() {
+  local desc="$1" text bad found=""
+  text="$(flat "$2" | tr '[:upper:]' '[:lower:]')"
+  shift 2
+  for bad in "$@"; do
+    [[ "$text" != *"$(tr '[:upper:]' '[:lower:]' <<<"$bad")"* ]] || found="$found$bad"$'\n'
+  done
+  if [ -n "$text" ] && [ -z "$found" ]; then ok "$desc"; else not_ok "$desc" "found: ${found:-no such file}"; fi
+}
+count() { if [ "$2" = "$3" ]; then ok "$1"; else not_ok "$1" "want $3, got $2"; fi; }
+
+# shellcheck disable=SC2016 # the backticks are Markdown
+{
+readme_text="$(flat "$readme")"
+start_text="$(flat <(section "Start and stop"))"
+limits_text="$(flat <(section "Known limits"))"
+for short in dev qa sit uat prod-1 prod-2; do
+  has "r1: README shows the $short URL" "$readme_text" "https://deploy-anywhere-vm-$short.akpdemoapps.link"
+done
+has 'r2: "Start and stop" says to promote wake first' "$start_text" 'Promote `wake` before every demo'
+count 'r2: "Start and stop" has eight items' "$(items "Start and stop")" 8
+count 'r3: "Known limits" has eight items' "$(items "Known limits")" 8
+count 'r4: "Pre-demo checklist" has three items' "$(items "Pre-demo checklist")" 3
+has 'r4: the first check is wake, 15 minutes ahead' \
+  "$(section "Pre-demo checklist" | awk '/^([0-9]+\.|[-*]) /{n++} n == 1' | tr -s '[:space:]' ' ')" '`wake`' '15 minutes'
+hasnt "r5: README names no cost control that does not exist" "$readme" "budget" "cost allocation"
+has "r5: README gives the time of the backstop" "$readme_text" "05:17 UTC"
+has "r6: README states the assumptions and the shared Freight" "$readme_text" \
+  "deploy-anywhere-vm.internal" "03:17 UTC" "vm-demo"
+has 'r7: "Start and stop" says that waking never deploys' "$start_text" "Waking never deploys"
+has 'r7: "Known limits" says that wake recreates nothing' "$limits_text" '`wake` does not recreate anything'
+hasnt "r7: README never says that wake recreates a stage" "$readme" 'wake` recreates' "recreates every stage"
+for doc in specs/2026-12-28-deploy-anywhere-vm-design.md plans/2026-12-28-deploy-anywhere-vm.md; do
+  f="$root/docs/superpowers/$doc"
+  hasnt "r8: ${doc%%/*} makes no old claim about wake, converge or the role" "$f" \
+    "recreates every stage" "skipped, no rendered branch" "Empty: use the branch head" \
+    "converges each stage at the head" "four stages skipped" "skips the stages not released" \
+    "must deploy the branch head" "ModifyInstanceAttribute" 'empty `platform_ref`'
+  has "r8: ${doc%%/*} says that wake never deploys" "$(flat "$f")" "never deploys"
+done
+}
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
