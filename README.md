@@ -39,7 +39,8 @@ Because this demo environment is fully defined as IaC, you can open pull request
 ├── kargo-shared/       # Shared Kargo platform resources (CustomPromotionSteps, etc.)
 ├── components/         # Cluster add-ons (Argo Rollouts, Prometheus, ESO, cert-manager)
 ├── secrets/            # ExternalSecret and SecretStore resources (backed by AWS Secrets Manager)
-└── templated-teams/    # Helm-templated "golden path" projects for app teams
+├── governed-teams/     # Being replaced by apps/platform-golden-path
+└── templated-teams/    # Being replaced by apps/platform-golden-path
 ```
 
 ### Bootstrap
@@ -101,9 +102,11 @@ Per-PR Warehouses scope image discovery to `^pr-<N>-.+$` tags, preventing any cr
 
 [`apps/beyond-k8s`](/apps/beyond-k8s/) demonstrates Kargo managing workloads outside of Kubernetes. A Fargate pipeline registers new ECS task definitions in AWS, while a parallel K8s pipeline handles standard cluster deployments — both in the same Kargo project.
 
-### Templatized Projects with Helm
+### Platform Golden Path
 
-[`templated-teams/`](/templated-teams/) provides a "golden path" — a single Kargo project definition templated with Helm. The platform team controls the k8s rollout and ingress; app teams only supply a Docker image and a few parameters. Includes IaC-defined roles for Dev, SRE, and QA with PR-based prod approvals and optional Argo Rollouts canary.
+[`apps/platform-golden-path`](/apps/platform-golden-path/) gives every app team a ready-made pipeline from one small file. Teams can add their own stages and checks before prod. Prod runs the same platform-owned checks and approval for everyone, and commits are signed. A [dashboard](https://kargo-dashboard-demo.akpdemoapps.link/d/golden-path) shows every team on one page. It replaces `governed-teams/` and `templated-teams/`.
+
+**URLs:** `{stage}.{team}-golden.akpdemoapps.link`
 
 ### OCI Artifact-Based Air-Gap Deployment
 

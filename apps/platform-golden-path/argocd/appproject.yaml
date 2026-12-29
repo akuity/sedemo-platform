@@ -1,0 +1,16 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform-golden-path
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  description: Golden path tenants. Each tenant also gets its own AppProject.
+  sourceRepos:
+    - https://github.com/akuity/sedemo-platform
+    - https://github.com/akuity/sedemo-monorepo.git
+  # Only creates each tenant's Argo CD objects; the tenants deploy from their own projects.
+  destinations:
+    - name: in-cluster
+      namespace: '*'
