@@ -47,7 +47,7 @@ infrastructure, and it should cost close to nothing between demos.
 | Tags | `demo=deploy-anywhere-vm`, `stage=<stage>`, plus six of the shared cost tags. Never `owner`: its value is a staff email and sedemo-vm-infra is public |
 | Terraform state | The existing state bucket, one key per stage, with locking |
 | Access | Ansible and Packer over SSM. No SSH keys, no port 22 |
-| Cost backstop | A Cloud Custodian job in the cluster stops demo VMs left running. See the demo VM backstop design in sedemo-infra-iac (`docs/superpowers/specs/2026-12-28-demo-vm-backstop-design.md`). No AWS budget |
+| Cost backstop | A Cloud Custodian job in the cluster stops demo VMs left running. It has its own design, written for sedemo-infra-iac. No AWS budget |
 
 SSM file transfer needs a small S3 bucket. Security groups allow the app port
 from inside the VPC only.
@@ -60,7 +60,7 @@ from inside the VPC only.
   pipeline role also needs new permissions first, for the transfer bucket.
 - **sedemo-vm-infra:** AMI bake, per-stage Terraform, Ansible, and the workflows.
   New files sit beside the Proxmox ones, including a separate
-  `images/aws-base.json`, so `vm-demo` never sees AWS images.
+  `aws/images/base.json`, so `vm-demo` never sees AWS images.
 - **sedemo-platform:** `apps/deploy-anywhere-vm`.
 
 The new GitHub role trusts only `sedemo-vm-infra` on `main`, and can only change
@@ -83,10 +83,9 @@ still find instances by tag.
 
 ### Wake, sleep, destroy
 
-- **Wake (manual):** starts the instances, converges each stage at the head of
-  its `rendered/deploy-anywhere-vm/<stage>` branch, and checks each one is
-  healthy. Stages run in parallel. A stage with no rendered branch yet is
-  skipped.
+- **Wake (manual):** starts the instances that exist and waits until each answers.
+  It never deploys or creates anything. Stages run in parallel. A stage with no
+  instances ends green with "nothing to wake"; promote Freight to it first.
 - **Sleep:** stops the instances. Runs every night at 03:00 UTC, including
   weekends, and on demand.
 - **Destroy (manual):** asks for the demo name as confirmation, then removes

@@ -16,7 +16,7 @@
 - `apps/vm-demo`, `kargo-shared/vm-release-diff.yaml` and every existing file in sedemo-vm-infra stay byte-identical until Task 21, except `.github/actionlint.yaml` and `.gitignore` (additions only).
 - Work in worktrees: `.worktrees/deploy-anywhere-vm`, branch `feat/deploy-anywhere-vm`, in each of the three repos, created from `origin/main`. The sedemo-platform one exists.
 - Use `tofu`, never `terraform`, for the new code. The Proxmox code keeps `terraform`.
-- No em dashes in AWS names, tags or descriptions. No secrets, customer names or staff names in any file. Commit messages, PRs and code never mention Claude or carry co-author lines.
+- No em dashes in AWS names, tags or descriptions. No secrets, customer names or staff names in any file. Commit messages, PRs and code never name an authoring tool or carry co-author lines.
 - Shell scripts: `#!/usr/bin/env bash`, `set -euo pipefail`, shellcheck clean. `verify.sh` stays POSIX `sh`.
 - New GitHub Actions pins: `actions/checkout@v7.0.1`, `aws-actions/configure-aws-credentials@v6.3.3`, `opentofu/setup-opentofu@v2.0.2` with `tofu_version: "1.13.12"`, `hashicorp/setup-packer@v3.4.0` with `version: "1.16.3"`. Runner: `ubuntu-24.04`.
 
@@ -55,11 +55,11 @@ Items marked **decide** need the user's yes before the task that uses them.
 
 1. **`images/aws-base.json` would leak into `vm-demo`.** Its `base-image` Warehouse watches the whole `images` directory (`apps/vm-demo/kargo/warehouses.yaml`), so any AWS bake would make new Proxmox Freight, auto-promoted to dev and qa. The plan uses `aws/images/` instead. Kargo matches `includePaths` as base directories, so `images` does not match `aws/images`.
 2. **The trust policy needs GitHub's immutable subject.** sedemo-vm-infra was created after July 15, 2026. Its API reports the prefix `repo:akuity@84434210/sedemo-vm-infra@1416285561`. The usual `repo:akuity/sedemo-vm-infra:...` form would never match.
-3. **No AWS budget.** AWS Budgets can filter on `demo` only after that key is activated as a cost allocation tag in the organization's payer account, which this repo cannot do, and an alert stops nothing. A Cloud Custodian job replaces it: daily at 05:17 UTC it stops running demo VMs that have been up three hours or more. See the demo VM backstop design in sedemo-infra-iac (`docs/superpowers/specs/2026-12-28-demo-vm-backstop-design.md`). Its role ships with Task 3's PR and its CronJob with Task 19's merge, in dry-run; turning dry-run off is a separate live step before Task 20.
+3. **No AWS budget.** AWS Budgets can filter on `demo` only after that key is activated as a cost allocation tag in the organization's payer account, which this repo cannot do, and an alert stops nothing. A Cloud Custodian job replaces it: daily at 05:17 UTC it stops running demo VMs that have been up three hours or more. It has its own design, written for sedemo-infra-iac. Its role ships with Task 3's PR. Task 19's merge does not deploy its CronJob: the `app-of-components` Application has no sync policy, so someone reviews its diff and syncs it by hand. Once synced, the job starts in dry-run, which only lists VMs and stops nothing; turning dry-run off is a separate live step before Task 20.
 4. **A plain lock drops runs.** By default a GitHub concurrency group holds one pending run and cancels it when another arrives. A dropped converge fails the Kargo promotion; a dropped sleep leaves VMs running. `queue: max` holds 100 in roughly first-in, first-out order. GitHub does not guarantee the order.
 5. **The lock does not cover verification.** Kargo verifies after converge ends. A sleep in that gap stops the VM mid-check, and in dev that rolls back a good release. Sleep therefore waits, inside the lock, until 15 minutes after `last-converged` (the verification Job's limit is 10).
 6. **"Prove one dev VM" cannot happen in the PR.** `workflow_dispatch` needs the file on the default branch and the role trusts only `main`. The proof (Task 15) follows the sedemo-vm-infra merge. That merge creates nothing in AWS.
-7. **Destroy does not stay destroyed.** The next app or base-image Freight auto-promotes to dev and qa, and converge creates missing VMs. Promoting `wake` recreates every stage that has a rendered branch. The README says so.
+7. **Destroy does not stay destroyed.** The next app or base-image Freight auto-promotes to dev and qa, and converge creates missing VMs. Promoting `wake` recreates nothing: the other stages come back only by promoting Freight to them again. The README says so.
 8. **GitHub disables schedules in public repos after 60 days without activity**, and sedemo-vm-infra is public. Every converge re-enables `aws-sleep.yml`. **Decide:** the cron is `17 3 * * *`, not 03:00, because GitHub warns that runs at the top of the hour are the likeliest to be delayed or dropped.
 9. **"No SSH keys, no port 22" holds for inbound access.** Packer still makes a temporary key pair and uses SSH inside the SSM tunnel, then deletes the key.
 10. **Both demos share the config chart** (`sedemo-monorepo` `vm-app/config-chart`). A "bad build" for one also hits the other until Task 22. Its `latency` is `10` on `main` today, which fails verification. Task 18 resets it.
@@ -109,7 +109,7 @@ This passes 13 of 13 resources on `apps/vm-demo` today. It does not check step `
 ## Review Focus
 
 1. A release promoted while sleep is running or queued: converge waits, starts the VMs and succeeds. Task 10 (stub test), Task 20 (live).
-2. Wake queued behind a newer converge: it must deploy the branch head read *after* it gets the lock. Task 11.
+2. Wake never deploys, and converge refuses an empty ref. Task 11.
 3. A VM whose name resolves but does not answer (asleep, or just replaced): verification waits, then fails naming the host. It never passes with an empty host list. Task 16.
 4. An app tag without an arm64 build: converge stops before touching any VM. Task 9.
 5. Destroy run twice, or on a stage never created: exits 0. Task 10.
@@ -245,7 +245,7 @@ no statement allows ec2:CreateTags without ec2:CreateAction or aws:ResourceTag/d
 | `ec2:RunInstances` | `instance/*` | `aws:RequestTag/demo` is `deploy-anywhere-vm`; `ec2:InstanceType` like `t4g.*` |
 | `ec2:RunInstances` | `volume/*` | `aws:RequestTag/demo` is `deploy-anywhere-vm` |
 | `ec2:RunInstances` | `image/*`, `subnet/*`, `network-interface/*`, `key-pair/packer_*`, the demo security group | none |
-| `ec2:StartInstances`, `StopInstances`, `TerminateInstances`, `ModifyInstanceAttribute` | `instance/*` | `aws:ResourceTag/demo` |
+| `ec2:StartInstances`, `StopInstances`, `TerminateInstances` | `instance/*` | `aws:ResourceTag/demo` |
 | `ec2:CreateImage` | `instance/*` | `aws:ResourceTag/demo` |
 | `ec2:CreateImage` | `image/*`, `snapshot/*` | `aws:RequestTag/demo` |
 | `ec2:DeregisterImage`, `ec2:DeleteSnapshot` | `image/*`, `snapshot/*` | `aws:ResourceTag/demo` |
@@ -430,15 +430,15 @@ each has group "deploy-anywhere-vm-" + its stage, queue == "max", and cancel-in-
 no workflow-level concurrency in any of the five, and none on the jobs that call aws-converge-stage.yml
 aws-sleep: cron "17 3 * * *" plus workflow_dispatch; input now is boolean, default false
 aws-sleep: SLEEP_NOW is "${{ inputs.now || false }}", because a scheduled run has no inputs
-aws-wake: workflow_dispatch with no required inputs
+aws-wake: workflow_dispatch with no inputs at all, and no call to aws-converge-stage.yml
 sleep, wake, destroy matrices list all five stages with fail-fast false
-aws-converge-stage resolves the branch head in a step of the locked job
+aws-converge-stage validates a required platform_ref in a step of the locked job; only aws-converge.yml calls it
 every workflow that assumes the role grants id-token: write
 ```
 
 - [ ] **Step 2: Run it.** Expected: FAIL.
-- [ ] **Step 3: Write `aws-converge-stage.yml`** (`workflow_call`; inputs `stage`, `platform_ref` default `""`). One locked job, 45-minute timeout. The timeout does not count queue time.
-  1. Set the ref. Given: validate it as `converge.yml` does (SHA format, ancestor of `rendered/deploy-anywhere-vm/<stage>`). Empty: use the branch head. No branch: write "skipped, no rendered branch" to the summary and end successfully.
+- [ ] **Step 3: Write `aws-converge-stage.yml`** (`workflow_call`; inputs `stage`, `platform_ref`, both required, no default). One locked job, 45-minute timeout. The timeout does not count queue time.
+  1. Validate the ref as `converge.yml` does (SHA format, ancestor of `rendered/deploy-anywhere-vm/<stage>`). An empty or malformed ref, a missing branch or a commit that is not on the branch fails the run.
   2. Check out both repos; the platform one without credentials.
   3. Assume `sedemo-deploy-anywhere-vm-gha`; set up OpenTofu; install crane as `converge.yml` does; install Ansible core `2.21.4`, `boto3` and the AWS requirements in a cached venv.
   4. Run `scripts/aws-converge.sh`. Then `gh workflow enable aws-sleep.yml` (needs `actions: write`), so GitHub's 60-day rule cannot leave VMs running.
@@ -453,7 +453,7 @@ concurrency:
 
 - [ ] **Step 4: Write the callers.**
   - `aws-converge.yml`: passes both inputs through.
-  - `aws-wake.yml`: matrix over stages, empty `platform_ref`. The playbook's on-VM `/env` check is the health check, because hosted runners cannot reach private addresses.
+  - `aws-wake.yml`: no inputs; matrix over stages, each its own locked job running `scripts/aws-wake.sh`. The health check is an Ansible ad hoc `uri` call to `/env` over SSM, because hosted runners cannot reach private addresses.
   - `aws-sleep.yml`: matrix; `now` (boolean, default `false`) sets `SLEEP_NOW`; 30-minute timeout. Kargo sends `now` as the string `"true"`.
   - `aws-destroy.yml`: a first job fails unless `confirm` equals `deploy-anywhere-vm`; then the stage matrix; then `aws-delete-amis.sh` when `delete_amis`; then `aws-verify-empty.sh`.
 - [ ] **Step 5: Add the actionlint exception:**
@@ -493,7 +493,7 @@ Kargo has not rendered a branch yet, so push a hand-made one to sedemo-platform.
 - [ ] **Step 2:** Dispatch `aws-converge.yml` for it. Expected: green. An AccessDenied on `volume/*` means the provider tags volumes after launch; drop only that row's condition, through a sedemo-infra-iac PR. Confirm the instance is `t4g.micro` with no public IP, and that a pod on `sedemo-primary` gets `/env` from `dev.deploy-anywhere-vm.internal:8080`.
 - [ ] **Step 3:** Dispatch the same converge again. Expected: OpenTofu reports no changes.
 - [ ] **Step 4: Test the lock.** Dispatch sleep (without `now`), converge, then sleep again within a minute. Expected: all three finish, none is cancelled, and the VM ends up stopped.
-- [ ] **Step 5:** Dispatch wake and time it. Expected: dev healthy in under 10 minutes, four stages skipped.
+- [ ] **Step 5:** Dispatch wake and time it. Expected: dev healthy in under 10 minutes, four jobs say "nothing to wake".
 - [ ] **Step 6:** Dispatch destroy with the confirmation, `delete_amis` off. Expected: the empty-check passes. Dispatch it again: still green.
 - [ ] **Step 7:** Delete the hand-made branch. Record memory use and timings. If 1 GiB is too small, change the `instance_type` default to `t4g.small` and say so in the README.
 
@@ -618,7 +618,7 @@ spec:
   - The first promotion into each stage fails, because it has only one of the two Freight origins. Promoting the other origin then works. dev and qa do this on their own.
   - After an auto-rollback, dev stays put until a person promotes.
   - Re-verifying a stage while it sleeps fails. Wake first.
-  - A release after a destroy recreates dev and qa. Promoting `wake` recreates every stage already released to.
+  - A release after a destroy recreates dev and qa. `wake` does not recreate anything: after a destroy, promote Freight to each stage again (prod through its PR and approval).
   - After `delete_amis`, bake before the next wake or promotion.
   - Use `--latency 10`, not `--error-rate`, for the bad build: the app inverts the error rate.
   - VMs sleep nightly at 03:17 UTC. As a backstop, a job in the cluster stops any demo VM that has been running three hours or more at 05:17 UTC.
@@ -644,7 +644,7 @@ spec:
 
 Record a time and a promotion or run link for each line in the story. Run the lines in order. Every wake and sleep except the nightly one is a promotion in Kargo, always with the same `power` Freight.
 
-- [ ] Promote `wake`. It goes green; dev and qa are up, and the run skips the stages not released to yet.
+- [ ] Promote `wake`. It goes green; dev and qa are up, and the jobs of the stages not released to yet say "nothing to wake".
 - [ ] An app release goes from dev to prod: uat PR, then prod PR and Jira approval.
 - [ ] A bad build (`--latency 10`) fails in dev and rolls back with no human actor; qa never gets it. Restore `--latency 0` and promote the fix.
 - [ ] A new bake replaces the prod VMs one at a time. `prod-2` serves its URL while `prod-1` is replaced.
@@ -652,7 +652,7 @@ Record a time and a promotion or run link for each line in the story. Run the li
 - [ ] Promote `sleep` again, then `wake` from fully asleep: all stages healthy in about 10 minutes.
 - [ ] Promote `sleep`, then `wake` as soon as the sleep run starts. Neither run is cancelled, both promotions end green, and all six VMs end up running.
 - [ ] The nightly sleep runs unattended the next morning (check the run and the instance states).
-- [ ] Destroy from GitHub, then the empty-check passes. Promote `wake`: it recreates every stage from its rendered branch.
+- [ ] Destroy from GitHub, then the empty-check passes. Promote `wake`: it goes green and creates nothing, and the empty-check still passes.
 - [ ] The Custodian backstop has run without dry-run and stopped only a forgotten demo VM.
 - [ ] Promote `sleep`. It goes green and all six VMs are stopped.
 
