@@ -84,7 +84,7 @@ spec:
         config:
           path: ./out
           message: "Promote {{ printf "${{ imageFrom('%s').Tag }}" $.Values.image.repository }} to {{ $st.name }} [skip ci]"
-      - uses: git-push
+      - uses: github-push
         as: push
         config:
           path: ./out

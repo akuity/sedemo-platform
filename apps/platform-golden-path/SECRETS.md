@@ -1,52 +1,61 @@
-# Commit signing key
+# Verified commits
 
-Kargo commits as **Akuity Bot** and signs with one GPG key for all teams. Until
-the key exists, commits still work but are unsigned.
+Kargo pushes with `github-push` as the **Akuity Demobot** GitHub App, and GitHub
+signs each commit. Kargo needs two shared secrets. **Both were added on 2026-12-29**,
+by hand, and nothing is in AWS. Repeat these steps only to replace one. Without
+them, promotions still work but commits aren't Verified.
 
-The key must have **no passphrase**, and its name and email must match
-`commitSigning` in [`kargo-chart/platform-controls.yaml`](kargo-chart/platform-controls.yaml).
+You need `op`, `kubectl`, `gpg` and `kargo`, signed in to Kargo as an admin.
 
-## 1. Create it
+## 1. The GitHub App
 
-Needs AWS access. The throwaway keyring keeps the key out of your own.
+The app is in the **Shared** 1Password vault as "Akuity Demobot GitHub App".
+
+There is one secret per repo: `akuity-demobot-monorepo` and `akuity-demobot-platform`.
+**They affect every Kargo project that uses those repos**, unless the project has
+its own credentials for them. Kargo picks an exact repo match
+over the `github.com/akuity` pattern used by the other shared credentials.
+
+For `sedemo-platform`, change the name and the `repoURL`.
 
 ```bash
-export GNUPGHOME=$(mktemp -d)
-gpg --batch --passphrase '' --quick-gen-key \
-  'Akuity Bot <akuitybot@akuity.io>' ed25519 sign 1y
-gpg --armor --export akuitybot@akuity.io   # public key, for step 2
+kubectl create secret generic akuity-demobot-monorepo \
+  -n kargo-shared-resources --dry-run=client -o yaml \
+  --from-literal=repoURL=https://github.com/akuity/sedemo-monorepo \
+  --from-literal=githubAppClientID=Iv23liQwmt1JlfhfgBXQ \
+  --from-literal=githubAppInstallationID=198745336 \
+  --from-file=githubAppPrivateKey=<(op read "op://Shared/Akuity Demobot GitHub App/akuity-demobot.2026-12-28.private-key.pem") \
+| kubectl label --local -f - kargo.akuity.io/cred-type=git -o yaml \
+| kargo apply -f /dev/stdin
+```
 
-aws secretsmanager create-secret \
-  --region us-west-2 \
-  --name golden-path-kargo-signing-key \
-  --secret-string "$(gpg --armor --export-secret-keys akuitybot@akuity.io \
-    | jq -Rs '{"signing-key": .}')"
+To undo it, delete the secret. Kargo goes back to the old credentials.
 
+## 2. The throwaway key
+
+`github-push` only lets GitHub sign commits that Kargo signed first. This key does
+that. It never goes on GitHub. It has no passphrase, and its name and email must
+match `commitSigning` in
+[`kargo-chart/platform-controls.yaml`](kargo-chart/platform-controls.yaml).
+
+A copy is in the **Shared** 1Password vault as "Kargo golden path signing key (GPG)".
+If you make a new key, update that item too.
+
+```bash
+export GNUPGHOME=$(mktemp -d /tmp/gk.XXXX)
+gpg --batch --passphrase '' --quick-gen-key 'Kargo <no-reply@kargo.io>' ed25519 sign never
+kargo update generic-credentials --shared golden-path-kargo-signing-key \
+  --set signingKey="$(gpg --armor --export-secret-keys no-reply@kargo.io)"
 rm -rf "$GNUPGHOME"; unset GNUPGHOME
 ```
 
-## 2. Add the public key to GitHub
-
-Add it to the GitHub account that owns `akuitybot@akuity.io`, with that email
-verified. Otherwise GitHub shows the commits as **Unverified**.
-
-## 3. Sync it to Kargo
-
-`secrets/` is synced by hand. Sync only this secret:
-
-```bash
-argocd app sync eso-secret-store-kargo \
-  --resource external-secrets.io:ExternalSecret:akuity/golden-path-kargo-signing-key
-```
-
-## 4. Check it
+## 3. Check it
 
 Promote any team to dev, then:
 
 ```bash
 gh api repos/akuity/sedemo-monorepo/commits/rendered/golden-path-payments/dev \
-  --jq .commit.verification
+  --jq '.author.login, .commit.verification.verified'
 ```
 
-**The key expires after a year.** After that every promotion fails at its commit
-step. Repeat these steps before then, with `put-secret-value` instead of `create-secret`.
+Expect `akuity-demobot[bot]` and `true`.

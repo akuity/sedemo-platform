@@ -34,10 +34,11 @@ image tag). Kargo decides when it runs; the workflow decides how to deploy.
 {{- end -}}
 
 {{/*
-goldenPath.commitAuthor: who Kargo commits as, and the key it signs with. Goes on
-the git-clone step that checks out ./out, because git-commit takes its author from
-the clone. If the secret doesn't exist yet, sharedSecret() returns nothing and
-commits go through unsigned.
+goldenPath.commitAuthor: the author and local signing key for Kargo's commits. Goes
+on the git-clone step that checks out ./out, because git-commit takes its author from
+the clone. github-push swaps this for the GitHub App's name and GitHub's signature.
+If the secret doesn't exist yet, sharedSecret() returns nothing and commits go
+through unsigned.
 */}}
 {{- define "goldenPath.commitAuthor" -}}
 {{- $a := (.Files.Get "platform-controls.yaml" | fromYaml).commitSigning -}}

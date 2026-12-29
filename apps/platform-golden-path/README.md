@@ -104,7 +104,7 @@ New URLs take a minute or two to get a certificate. An `http` check fails with
 
 ## Setup
 
-- **Commit signing** needs a key. See [`SECRETS.md`](SECRETS.md). Commits are unsigned until it exists.
+- **Verified commits** need the Akuity Demobot GitHub App and a throwaway key in Kargo. See [`SECRETS.md`](SECRETS.md). Until both exist, commits go through unverified.
 - **Optional locks**, not applied by this repo: the [GitHub ruleset](github/README.md)
   on prod branches and the [Kyverno policies](cluster-policies/README.md) on the prod cluster.
 

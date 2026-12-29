@@ -43,11 +43,13 @@ breakGlass:
   # servicenow  also raise a ServiceNow incident
   incident: audit
 
-# Who Kargo commits as, for every tenant and stage. It signs with the GPG key in
-# this shared secret. The name and email must match the key. Setup: ../SECRETS.md.
+# Pushes go through github-push with the Akuity Demobot GitHub App, so GitHub signs
+# each commit and shows it as Verified. Kargo signs locally with this throwaway key
+# only so github-push can tell its own commits apart. The key never goes on GitHub.
+# The name and email must match the key. Setup: ../SECRETS.md.
 commitSigning:
-  name: Akuity Bot
-  email: akuitybot@akuity.io
+  name: Kargo
+  email: no-reply@kargo.io
   secret: golden-path-kargo-signing-key
 
 # SSO groups (Kargo checks the "groups" claim).

@@ -108,7 +108,7 @@ spec:
         config:
           path: ./out
           message: "Promote {{ printf "${{ imageFrom('%s').Tag }}" .Values.image.repository }} to dev [skip ci]"
-      - uses: git-push
+      - uses: github-push
         as: push
         config:
           path: ./out
@@ -227,7 +227,7 @@ spec:
         config:
           path: ./out
           message: "Promote {{ printf "${{ imageFrom('%s').Tag }}" .Values.image.repository }} to staging [skip ci]"
-      - uses: git-push
+      - uses: github-push
         as: push
         config:
           path: ./out
@@ -375,7 +375,7 @@ spec:
         config:
           path: ./out
           message: "Promote {{ printf "%s ${{ imageFrom('%s').Tag }}" .Values.application.name .Values.image.repository }} to prod [skip ci]"
-      - uses: git-push
+      - uses: github-push
         as: push
         config:
           path: ./out

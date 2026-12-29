@@ -91,9 +91,10 @@ if [ -s "$OUT/payments.yaml" ]; then
   check "only releasers and break glass answer the release-type form" 'printf "%s" "$T" | grep -A8 "as: release-type" | grep -q "value: sedemo-breakglass"'
   check "recorded checks leave out the policy check when there are no manifests" 'printf "%s" "$T" | grep -q "prod-checks-passed: \"\${{ vars.manifests != '"'"''"'"' ?"'
   check "nothing is written to the prod branch before prod-controls" \
-    'doc payments Stage prod | awk "/name: prod-controls/{c=1} /uses: git-push/{print c; exit}" | grep -q 1'
+    'doc payments Stage prod | awk "/name: prod-controls/{c=1} /uses: github-push/{print c; exit}" | grep -q 1'
   for st in dev staging prod; do
     check "$st signs its commits" 'doc payments Stage $st | grep -q "signingKey: .*golden-path-kargo-signing-key"'
+    check "$st pushes with github-push" 'doc payments Stage $st | grep -q "uses: github-push" && ! doc payments Stage $st | grep -q "uses: git-push"'
   done
   check "payments has a break-glass role" 'doc payments ServiceAccount break-glass | grep -q sedemo-breakglass'
   check "payments has no tenant steps" '! grep -q "tenant steps" "$OUT/payments.yaml"'
@@ -108,6 +109,7 @@ if [ -s "$OUT/checkout.yaml" ]; then
   done
   check "checkout qa deploys its own Argo CD app" 'doc checkout Stage qa | grep -q "name: TENANT-qa"'
   check "checkout qa signs its commits" 'doc checkout Stage qa | grep -q "signingKey: .*golden-path-kargo-signing-key"'
+  check "checkout qa pushes with github-push" 'doc checkout Stage qa | grep -q "uses: github-push" && ! doc checkout Stage qa | grep -q "uses: git-push"'
   check "checkout qa runs its smoke test" 'doc checkout Stage qa | grep -q "qa-smoke-test"'
   check "checkout staging waits for qa" 'doc checkout Stage staging | grep -A2 "stages:" | grep -q -- "- qa"'
   check "checkout staging no longer takes Freight from dev" '! doc checkout Stage staging | grep -A2 "stages:" | grep -q -- "- dev"'
