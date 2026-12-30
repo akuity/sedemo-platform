@@ -26,5 +26,12 @@ spec:
   - stageSelector:
       name: qa
     autoPromotionEnabled: true
-  # uat and prod are manual. No autoRollback on prod: a re-promotion
-  # would block on the human PR and change-request gates.
+  # prod-approval has no policy: it is the manual gate, one Jira approval for
+  # both prods. prod-east and prod-west request only Freight it has passed, so
+  # they follow on their own. They have no autoRollback: a person decides.
+  - stageSelector:
+      name: prod-east
+    autoPromotionEnabled: true
+  - stageSelector:
+      name: prod-west
+    autoPromotionEnabled: true

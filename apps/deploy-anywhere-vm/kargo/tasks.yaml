@@ -2,8 +2,8 @@
 #
 # Renders exactly what will land on the stage's VMs and commits it to the
 # working tree of branch rendered/deploy-anywhere-vm/<stage> (./out). It does NOT push:
-# the calling Stage decides between a direct push (dev, qa) and a PR
-# (uat, prod).
+# dev, qa, prod-east and prod-west push it themselves. prod-approval renders
+# prod-east's config only to describe the release, and never pushes it.
 #
 #   ./platform  this repo at main            (env/<stage>/{values,deploy}.yaml)
 #   ./out       rendered/deploy-anywhere-vm/<stage>     (output: rollouts-demo.env, deploy.yaml)
@@ -15,14 +15,13 @@
 #   previous  HEAD of rendered/deploy-anywhere-vm/<stage> before this promotion
 #   changed   false when the render is identical to what is already on the
 #             branch (re-promoting the same Freight: autoRollback, retries).
-#             git-commit is a no-op then; PR stages skip the PR and converge
-#             the existing head.
+#             git-commit is a no-op then.
 #   appVersion, baseTemplate, appRevision, chartCommit, infraCommit
 #             what this promotion deploys (tag, template, source commits)
 #   prevAppVersion, prevBaseTemplate, prevAppRevision, prevChartCommit,
 #   prevInfraCommit
 #             what the stage ran before, from its last deploy pin ('' when
-#             unknown); used for the release diff in the prod change ticket
+#             unknown); used for the release diff in the change ticket
 apiVersion: kargo.akuity.io/v1alpha1
 kind: PromotionTask
 metadata:
@@ -69,7 +68,7 @@ spec:
       - commit: ${{ commitFrom(vars.infraRepo, warehouse("base-image")).ID }}
         path: ./infra
   # What this stage runs now, read from the last rendered deploy pin before it
-  # is replaced. Used for the release diff in the prod change ticket. A brand
+  # is replaced. Used for the release diff in the change ticket. A brand
   # new stage has no deploy.yaml yet, so this step may fail harmlessly.
   - uses: yaml-parse
     as: prev
@@ -110,6 +109,7 @@ spec:
         ami_id (not yet baked). Promote a Freight from a baked commit.
   # Audit: who asked for this promotion (human input #1). Auto-promotions and
   # auto-rollbacks have no human actor and are recorded as Kargo (automatic).
+  # ctx.stage, not vars.stage: prod-approval renders another stage's config.
   - uses: record-audit-event
     as: audit-requested
     retry:
@@ -119,9 +119,9 @@ spec:
       message: >-
         ${{ (ctx.meta.promotion.actor ?? '') != '' ? ctx.meta.promotion.actor : 'Kargo (automatic)' }}
         promoted rollouts-app ${{ imageFrom(vars.artifactRepo, warehouse('app')).Tag }}
-        on base ${{ task.outputs.base.template }} to ${{ vars.stage }}
+        on base ${{ task.outputs.base.template }} to ${{ ctx.stage }}
       data:
-        stage: ${{ vars.stage }}
+        stage: ${{ ctx.stage }}
         freight: ${{ ctx.targetFreight.name }}
         appVersion: ${{ imageFrom(vars.artifactRepo, warehouse('app')).Tag }}
         baseTemplate: ${{ task.outputs.base.template }}
@@ -157,7 +157,7 @@ spec:
     config:
       inPath: ./platform/apps/deploy-anywhere-vm/env/${{ vars.stage }}/deploy.yaml
       outPath: ./out/deploy.yaml
-  # The base image's package manifest, so the rendered-config PR shows OS
+  # The base image's package manifest, so the rendered branch's history shows OS
   # package changes for base-image promotions (same content as the change
   # ticket's package diff).
   - uses: copy
@@ -178,7 +178,7 @@ spec:
         value: ${{ task.outputs.base.ami_id }}
       - key: freight
         value: ${{ ctx.targetFreight.name }}
-      # Exact sources, so the deploy pin (and the PR diff) shows which commits
+      # Exact sources, so the deploy pin (and its diff) shows which commits
       # changed: the app image's source revision, the config chart commit,
       # and the infra commit that recorded the base image.
       - key: app_revision
@@ -190,7 +190,7 @@ spec:
   # The same pin as OpenTofu/Terraform variables, the file a Spacelift-style
   # stack would read (here a stand-in for a team's own tfvars templating
   # tool). aws-converge.yml still reads deploy.yaml, so this only adds a file to
-  # the rendered branch and the uat/prod PR diff.
+  # the rendered branch.
   - uses: copy
     config:
       inPath: ./platform/apps/deploy-anywhere-vm/env/${{ vars.stage }}/deploy.auto.tfvars
@@ -284,7 +284,7 @@ spec:
       expectedConclusion: success
       pollInterval: 5s
   # App links: the VM's browser URL, so the promotion, the deployed audit
-  # event and the prod change ticket say where to look.
+  # event and the change ticket say where to look.
   - uses: compose-output
     as: links
     config:

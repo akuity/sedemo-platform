@@ -1,6 +1,6 @@
 # Two release Warehouses, so app/config changes and base-image changes become
 # separate Freight and can be promoted independently. Every Stage from dev to
-# prod requests Freight from both. A third, power, feeds only wake and sleep.
+# the prods requests Freight from both. A third, power, feeds only wake and sleep.
 #
 # app: the existing rollouts-app image (tags like 50-blue; the suffix is the
 # color the app paints) plus the config chart that renders the app's

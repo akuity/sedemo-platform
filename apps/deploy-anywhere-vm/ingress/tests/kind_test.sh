@@ -2,7 +2,7 @@
 # Local proof that the shared ingress reaches a VM by private DNS name.
 #
 # Builds a throwaway kind cluster with this repo's ingress-nginx values, applies
-# the manifests in the parent directory, and plays the dev and prod VMs with
+# the manifests in the parent directory, and plays the dev and prod-east VMs with
 # containers outside the cluster. Docker's DNS stands in for the private hosted zone, so
 # this does not prove VPC DNS or security groups.
 #
@@ -11,7 +11,7 @@
 #
 # Everything is deleted on exit. If the run is killed, clean up by hand:
 #   DOCKER_CONTEXT=orbstack kind delete cluster --name dav-ingress-test
-#   DOCKER_CONTEXT=orbstack docker rm -fv dav-vm-dev-1 dav-vm-dev-2 dav-vm-prod dav-ip-holder
+#   DOCKER_CONTEXT=orbstack docker rm -fv dav-vm-dev-1 dav-vm-dev-2 dav-vm-prod-east dav-ip-holder
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,7 +30,7 @@ export KUBECONFIG="$work/kubeconfig"
 
 cleanup() {
   kind delete cluster --name "$cluster" || true
-  docker rm -fv dav-vm-dev-1 dav-vm-dev-2 dav-vm-prod dav-ip-holder >/dev/null 2>&1 || true
+  docker rm -fv dav-vm-dev-1 dav-vm-dev-2 dav-vm-prod-east dav-ip-holder >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -80,7 +80,7 @@ wait_for() {
 
 kind create cluster --name "$cluster" --wait 120s
 start_vm dav-vm-dev-1 dev one
-start_vm dav-vm-prod prod one
+start_vm dav-vm-prod-east prod-east one
 
 helm upgrade --install ingress-nginx ingress-nginx \
   --repo https://kubernetes.github.io/ingress-nginx --version 4.15.1 \
@@ -98,8 +98,8 @@ kubectl wait --for=condition=Ready pod/curl --timeout=120s
 wait_for dev one || fail "up: dev /env gave $code: $body"
 echo "ok   - up: dev /env is 200, stage dev, semver one"
 
-wait_for prod one || fail "up: prod /env gave $code: $body"
-echo "ok   - up: prod /env is 200, stage prod, semver one"
+wait_for prod-east one || fail "up: prod-east /env gave $code: $body"
+echo "ok   - up: prod-east /env is 200, stage prod-east, semver one"
 
 get_env qa
 [ "$code" = 503 ] || fail "missing: qa /env gave $code, want 503: $body"

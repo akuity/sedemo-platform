@@ -156,24 +156,24 @@ run_hosts dev "127.0.0.1:$late_port" false 50-blue
 expect "host refuses at first, then answers -> pass" 0 "waiting" "ok 127.0.0.1:$late_port"
 
 new_fixture two-good
-app 0 50-blue prod
+app 0 50-blue prod-east
 start_server
 good="$host"
 new_fixture two-bad
-app 100 50-blue prod
+app 100 50-blue prod-east
 start_server
 bad="$host"
-run_hosts prod "$good $bad" false 50-blue
+run_hosts prod-east "$good $bad" false 50-blue
 expect "two hosts, one failing its checks -> fail naming it" 1 "ok $good" "FAIL $bad" "/color"
 expect_not_failed "two hosts, one failing its checks: the good host is not in a FAIL line" "$good"
 
 ready_timeout=2
 new_fixture two-one-down
-app 0 50-blue prod
+app 0 50-blue prod-east
 start_server
 good="$host"
 closed="127.0.0.1:$(closed_port)"
-run_hosts prod "$good $closed" false 50-blue
+run_hosts prod-east "$good $closed" false 50-blue
 expect "two hosts, one never answering -> fail naming it" 1 "FAIL $closed"
 expect_not_failed "two hosts, one never answering: the good host is not in a FAIL line" "$good"
 

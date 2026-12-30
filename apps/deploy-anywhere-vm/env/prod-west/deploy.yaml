@@ -2,7 +2,7 @@
 # and fills in the empty fields from the Freight; aws-converge.yml in
 # sedemo-vm-infra reads the rendered copy. Every key must exist here because
 # yaml-update only updates existing keys.
-stage: uat
+stage: prod-west
 vm_count: 1
 app_version: ""
 artifact: ""
