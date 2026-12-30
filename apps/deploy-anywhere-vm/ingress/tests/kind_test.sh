@@ -2,8 +2,8 @@
 # Local proof that the shared ingress reaches a VM by private DNS name.
 #
 # Builds a throwaway kind cluster with this repo's ingress-nginx values, applies
-# the manifests in the parent directory, and plays the dev VM with a container
-# outside the cluster. Docker's DNS stands in for the private hosted zone, so
+# the manifests in the parent directory, and plays the dev and prod VMs with
+# containers outside the cluster. Docker's DNS stands in for the private hosted zone, so
 # this does not prove VPC DNS or security groups.
 #
 # Requires: docker (OrbStack), kind, kubectl, helm, jq, network access.
@@ -11,7 +11,7 @@
 #
 # Everything is deleted on exit. If the run is killed, clean up by hand:
 #   DOCKER_CONTEXT=orbstack kind delete cluster --name dav-ingress-test
-#   DOCKER_CONTEXT=orbstack docker rm -fv dav-vm-dev-1 dav-vm-dev-2 dav-ip-holder
+#   DOCKER_CONTEXT=orbstack docker rm -fv dav-vm-dev-1 dav-vm-dev-2 dav-vm-prod dav-ip-holder
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,7 +30,7 @@ export KUBECONFIG="$work/kubeconfig"
 
 cleanup() {
   kind delete cluster --name "$cluster" || true
-  docker rm -fv dav-vm-dev-1 dav-vm-dev-2 dav-ip-holder >/dev/null 2>&1 || true
+  docker rm -fv dav-vm-dev-1 dav-vm-dev-2 dav-vm-prod dav-ip-holder >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -41,11 +41,11 @@ fail() {
   exit 1
 }
 
-# start_vm <container> <semver>: the dev VM, reachable by its private DNS name
+# start_vm <container> <stage> <semver>: a VM, reachable by its private DNS name
 start_vm() {
   docker run -d --name "$1" --network kind \
-    --network-alias dev.deploy-anywhere-vm.internal \
-    -e STAGE=dev -e SEMVER="$2" \
+    --network-alias "$2.deploy-anywhere-vm.internal" \
+    -e STAGE="$2" -e SEMVER="$3" \
     "$app_image" --listen-addr :8080 >/dev/null
 }
 
@@ -63,13 +63,13 @@ get_env() {
   body="${out%$'\n'*}"
 }
 
-# wait_for_dev <semver>: polls up to 60 seconds for 200, stage dev, that semver
-wait_for_dev() {
+# wait_for <stage> <semver>: polls up to 60 seconds for 200, that stage and semver
+wait_for() {
   local start=$SECONDS
   while ((SECONDS - start < 60)); do
-    get_env dev
-    if [ "$code" = 200 ] && jq -e --arg semver "$1" \
-      '.stage == "dev" and .semver == $semver' <<<"$body" >/dev/null 2>&1; then
+    get_env "$1"
+    if [ "$code" = 200 ] && jq -e --arg stage "$1" --arg semver "$2" \
+      '.stage == $stage and .semver == $semver' <<<"$body" >/dev/null 2>&1; then
       took=$((SECONDS - start))
       return 0
     fi
@@ -79,7 +79,8 @@ wait_for_dev() {
 }
 
 kind create cluster --name "$cluster" --wait 120s
-start_vm dav-vm-dev-1 one
+start_vm dav-vm-dev-1 dev one
+start_vm dav-vm-prod prod one
 
 helm upgrade --install ingress-nginx ingress-nginx \
   --repo https://kubernetes.github.io/ingress-nginx --version 4.15.1 \
@@ -94,8 +95,11 @@ kubectl apply -f "$manifests"
 kubectl run curl --image="$curl_image" --restart=Never --command -- sleep 3600
 kubectl wait --for=condition=Ready pod/curl --timeout=120s
 
-wait_for_dev one || fail "up: dev /env gave $code: $body"
+wait_for dev one || fail "up: dev /env gave $code: $body"
 echo "ok   - up: dev /env is 200, stage dev, semver one"
+
+wait_for prod one || fail "up: prod /env gave $code: $body"
+echo "ok   - up: prod /env is 200, stage prod, semver one"
 
 get_env qa
 [ "$code" = 503 ] || fail "missing: qa /env gave $code, want 503: $body"
@@ -105,10 +109,10 @@ old_ip="$(ip_of dav-vm-dev-1)"
 docker rm -fv dav-vm-dev-1 >/dev/null
 # Docker hands out the lowest free address, so take the old one first.
 docker run -d --name dav-ip-holder --network kind "$app_image" >/dev/null
-start_vm dav-vm-dev-2 two
+start_vm dav-vm-dev-2 dev two
 new_ip="$(ip_of dav-vm-dev-2)"
 if [ -z "$new_ip" ] || [ "$new_ip" = "$old_ip" ]; then
   fail "replaced: want a new IP, got '$new_ip' after '$old_ip'"
 fi
-wait_for_dev two || fail "replaced: dev /env gave $code: $body"
+wait_for dev two || fail "replaced: dev /env gave $code: $body"
 echo "ok   - replaced: dev /env is semver two after ${took}s ($old_ip -> $new_ip)"

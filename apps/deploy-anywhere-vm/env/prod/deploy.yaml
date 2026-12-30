@@ -3,7 +3,7 @@
 # sedemo-vm-infra reads the rendered copy. Every key must exist here because
 # yaml-update only updates existing keys.
 stage: prod
-vm_count: 2
+vm_count: 1
 app_version: ""
 artifact: ""
 base_template: ""

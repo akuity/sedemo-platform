@@ -14,10 +14,8 @@ spec:
     hosts:
     - deploy-anywhere-vm-dev.akpdemoapps.link
     - deploy-anywhere-vm-qa.akpdemoapps.link
-    - deploy-anywhere-vm-sit.akpdemoapps.link
     - deploy-anywhere-vm-uat.akpdemoapps.link
-    - deploy-anywhere-vm-prod-1.akpdemoapps.link
-    - deploy-anywhere-vm-prod-2.akpdemoapps.link
+    - deploy-anywhere-vm-prod.akpdemoapps.link
   rules:
   - host: deploy-anywhere-vm-dev.akpdemoapps.link
     http:
@@ -39,16 +37,6 @@ spec:
             name: qa
             port:
               number: 80
-  - host: deploy-anywhere-vm-sit.akpdemoapps.link
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: sit
-            port:
-              number: 80
   - host: deploy-anywhere-vm-uat.akpdemoapps.link
     http:
       paths:
@@ -59,23 +47,13 @@ spec:
             name: uat
             port:
               number: 80
-  - host: deploy-anywhere-vm-prod-1.akpdemoapps.link
+  - host: deploy-anywhere-vm-prod.akpdemoapps.link
     http:
       paths:
       - path: /
         pathType: Prefix
         backend:
           service:
-            name: prod-1
-            port:
-              number: 80
-  - host: deploy-anywhere-vm-prod-2.akpdemoapps.link
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: prod-2
+            name: prod
             port:
               number: 80

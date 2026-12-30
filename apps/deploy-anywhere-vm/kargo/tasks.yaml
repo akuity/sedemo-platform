@@ -2,7 +2,7 @@
 #
 # Renders exactly what will land on the stage's VMs and commits it to the
 # working tree of branch rendered/deploy-anywhere-vm/<stage> (./out). It does NOT push:
-# the calling Stage decides between a direct push (dev, qa, sit) and a PR
+# the calling Stage decides between a direct push (dev, qa) and a PR
 # (uat, prod).
 #
 #   ./platform  this repo at main            (env/<stage>/{values,deploy}.yaml)
@@ -271,21 +271,23 @@ spec:
       timeout: 120
   # A backstop only: a failed run ends the promotion at the next poll. It
   # covers one converge or wake job (45m) and one sleep job (30m) ahead in the
-  # stage lock, plus this run's own 45m.
+  # stage lock, plus this run's own 45m. errorThreshold: GitHub can answer 404
+  # for a run it has just created.
   - uses: gha-wait-for-workflow
     retry:
       timeout: 120m
+      errorThreshold: 3
     config:
       repoURL: ${{ vars.infraRepo }}
       runID: ${{ task.outputs.dispatch.runID }}
       expectedConclusion: success
       pollInterval: 5s
-  # App links: each VM's browser URL, so the promotion, the deployed audit
+  # App links: the VM's browser URL, so the promotion, the deployed audit
   # event and the prod change ticket say where to look.
   - uses: compose-output
     as: links
     config:
-      appLinks: "${{ ctx.stage == 'prod' ? 'https://deploy-anywhere-vm-prod-1.akpdemoapps.link https://deploy-anywhere-vm-prod-2.akpdemoapps.link' : 'https://deploy-anywhere-vm-' + ctx.stage + '.akpdemoapps.link' }}"
+      appLinks: "${{ 'https://deploy-anywhere-vm-' + ctx.stage + '.akpdemoapps.link' }}"
   # Audit: the outcome that closes this promotion's chain of custody.
   - uses: record-audit-event
     as: audit-deployed
