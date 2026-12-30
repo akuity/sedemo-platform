@@ -3,7 +3,7 @@
 # deploy.yaml and fills it with hcl-update; aws-converge.yml still reads
 # deploy.yaml. Every key must exist here so the rendered file keeps one shape.
 stage         = "prod"
-vm_count      = 2
+vm_count      = 1
 app_version   = ""
 artifact      = ""
 base_template = ""

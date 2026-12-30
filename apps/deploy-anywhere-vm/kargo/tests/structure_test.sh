@@ -88,12 +88,45 @@ old="$(grep -rniE 'vm-demo|proxmox|vmid|team-ada|homelab' --exclude-dir=tests "$
 if [ -d "$app/env" ] && [ -z "$old" ]; then ok "a: no reference to the old demo in kargo/ or env/"; else not_ok "a: no reference to the old demo in kargo/ or env/" "$old"; fi
 
 # b. and p11. The Stages, their namespace and their shard.
-assert "b, p11: Stages are dev, qa, sit, uat, prod, wake, sleep on shard sedemo-primary" "$dir/stages.yaml" '
+assert "b, p11: Stages are dev, qa, uat, prod, wake, sleep on shard sedemo-primary" "$dir/stages.yaml" '
   [.[] | select(.kind == "Stage")]
-  | (map(.metadata.name) | sort) == ["dev","prod","qa","sit","sleep","uat","wake"]
+  | (map(.metadata.name) | sort) == ["dev","prod","qa","sleep","uat","wake"]
     and all(.[]; .spec.shard == "sedemo-primary" and .metadata.namespace == "deploy-anywhere-vm")'
 
-for stage in dev qa sit uat prod; do
+# t. Where Freight comes from. An unset availabilityStrategy means OneOf, which would
+# let Freight reach prod after only one of qa and uat.
+sources() {
+  assert "t: $1 requests app and base-image from $2" "$dir/stages.yaml" '
+    [.[] | select(.metadata.name == "'"$1"'") | .spec.requestedFreight[] | [.origin.name, .sources]] | sort
+    == [["app", '"$2"'], ["base-image", '"$2"']]'
+}
+sources dev '{"direct":true}'
+sources qa '{"stages":["dev"]}'
+sources uat '{"stages":["dev"]}'
+sources prod '{"stages":["qa","uat"],"availabilityStrategy":"All"}'
+
+# u. One VM per stage, with the short name of the stage, in every place that names it.
+envs="$(cd "$app/env" && printf '%s ' */)"
+if [ "$envs" = "dev/ prod/ qa/ uat/ " ]; then ok "u: env/ holds dev, prod, qa, uat"; else not_ok "u: env/ holds dev, prod, qa, uat" "$envs"; fi
+# shellcheck disable=SC2016 # $s is a jq variable
+assert "u: the ingress sends one host per stage to its Service, all under TLS" "$app/ingress/ingress.yaml" '
+  ["dev","prod","qa","uat"] as $s | .[0].spec
+  | ([.rules[] | [.host, (.http.paths[] | .path, .backend.service.name, .backend.service.port.number)]] | sort)
+      == [$s[] | ["deploy-anywhere-vm-\(.).akpdemoapps.link", "/", ., 80]]
+    and ([.tls[].hosts[]] | sort) == [$s[] | "deploy-anywhere-vm-\(.).akpdemoapps.link"]'
+assert "u: one ExternalName Service per stage points at its private name" "$app/ingress/services.yaml" '
+  ([.[] | [.metadata.name, .spec.type, .spec.externalName, .spec.ports[].targetPort]] | sort)
+  == [("dev","prod","qa","uat") | [., "ExternalName", "\(.).deploy-anywhere-vm.internal.", 8080]]'
+# shellcheck disable=SC2016 # ${{ }} is a Kargo expression
+assert "u: appLinks is the URL of the stage, with no special case" "$dir/tasks.yaml" '
+  [.[] | select(.metadata.name == "vm-converge") | .spec.steps[] | select(.as == "links") | .config.appLinks]
+  == ["${{ \u0027https://deploy-anywhere-vm-\u0027 + ctx.stage + \u0027.akpdemoapps.link\u0027 }}"]'
+
+# v. Freight is named by hand, and every tag is wanted.
+assert "v: no set-freight-alias step and no expressionFilter" "$dir" '
+  [.. | objects | select(.uses == "set-freight-alias" or has("expressionFilter"))] == []'
+
+for stage in dev qa uat prod; do
   # c. A push without a targetBranch must generate one, for a PR.
   assert "c: $stage pushes and opens PRs only to rendered/deploy-anywhere-vm/$stage" "$dir/stages.yaml" '
     [.[] | select(.metadata.name == "'"$stage"'") | .spec.promotionTemplate.spec.steps[]
@@ -102,15 +135,15 @@ for stage in dev qa sit uat prod; do
       and all(.[]; .config | has("targetBranch") or .generateTargetBranch == true)'
 
   # f. and m. The verification args.
-  case "$stage" in
-    prod) hosts="prod-1.deploy-anywhere-vm.internal:8080 prod-2.deploy-anywhere-vm.internal:8080" ;;
-    *) hosts="$stage.deploy-anywhere-vm.internal:8080" ;;
-  esac
+  hosts="$stage.deploy-anywhere-vm.internal:8080"
   assert "f: $stage verifies hosts $hosts" "$dir/stages.yaml" '
     [.[] | select(.metadata.name == "'"$stage"'") | .spec.verification.args[] | select(.name == "hosts") | .value] == ["'"$hosts"'"]'
   assert "m: $stage passes no expectedCount" "$dir/stages.yaml" '
     [.[] | select(.metadata.name == "'"$stage"'") | .spec.verification.args[].name]
     | length > 0 and index("expectedCount") == null'
+
+  counts="$(yq '.vm_count' "$app/env/$stage/deploy.yaml") $(hcl2json "$app/env/$stage/deploy.auto.tfvars" | jq '.vm_count')"
+  if [ "$counts" = "1 1" ]; then ok "u: $stage has vm_count 1 in both files"; else not_ok "u: $stage has vm_count 1 in both files" "$counts"; fi
 
   # g. Every key the promotion sets exists in the stage's templates.
   for pair in yaml-update:deploy.yaml hcl-update:deploy.auto.tfvars; do
@@ -126,13 +159,17 @@ for stage in dev qa sit uat prod; do
 done
 
 # d. What vm-converge dispatches, and how long it waits.
-assert "d: vm-converge dispatches aws-converge.yml with stage and platform_ref, waits 120m, uses no http step" "$dir/tasks.yaml" '
+assert "d: vm-converge dispatches aws-converge.yml with stage and platform_ref, waits 120m with errorThreshold 16, uses no http step" "$dir/tasks.yaml" '
   .[] | select(.metadata.name == "vm-converge") | .spec
   | ([.steps[] | select(.uses == "gha-dispatch-workflow") | .config | [.workflowFile, .ref, (.inputs | keys)]]
       == [["aws-converge.yml", "main", ["platform_ref", "stage"]]])
-    and ([.steps[] | select(.uses == "gha-wait-for-workflow") | .retry.timeout] == ["120m"])
+    and ([.steps[] | select(.uses == "gha-wait-for-workflow") | .retry] == [{timeout: "120m", errorThreshold: 16}])
     and all(.steps[]; .uses != "http")
     and all(.vars[]; .name | test("vmid") | not)'
+
+assert "d: no gha-dispatch-workflow step has a retry, which could start a second run" "$dir" '
+  [.. | objects | select(.uses == "gha-dispatch-workflow") | has("retry")]
+  | length > 0 and (any | not)'
 
 # e. includePaths are base directories, so aws/images never matches images.
 assert "e: base-image Warehouse watches aws/images only" "$dir/warehouses.yaml" '
@@ -201,9 +238,9 @@ for stage in wake sleep; do
   assert "p8: $stage dispatches on main, timeout 120, never retried" "$dir/stages.yaml" "$defs"'
     [step("'"$stage"'"; "gha-dispatch-workflow") | [.as, .config.repoURL, .config.ref, .config.timeout, has("retry")]]
     == [["dispatch", "https://github.com/akuity/sedemo-vm-infra", "main", 120, false]]'
-  assert "p9: $stage waits up to 120m for its own run to succeed" "$dir/stages.yaml" "$defs"'
+  assert "p9: $stage waits up to 120m, errorThreshold 16, for its own run to succeed" "$dir/stages.yaml" "$defs"'
     [step("'"$stage"'"; "gha-wait-for-workflow") | [.retry, .config]]
-    == [[{timeout: "120m", errorThreshold: 3}, {
+    == [[{timeout: "120m", errorThreshold: 16}, {
         repoURL: "https://github.com/akuity/sedemo-vm-infra", runID: "${{ outputs.dispatch.runID }}",
         expectedConclusion: "success", pollInterval: "15s"}]]'
   assert "p12: $stage cannot deploy: no task, no converge, no ref" "$dir/stages.yaml" "$defs"'
@@ -309,7 +346,7 @@ count() { if [ "$2" = "$3" ]; then ok "$1"; else not_ok "$1" "want $3, got $2"; 
 readme_text="$(flat "$readme")"
 start_text="$(flat <(section "Start and stop"))"
 limits_text="$(flat <(section "Known limits"))"
-for short in dev qa sit uat prod-1 prod-2; do
+for short in dev qa uat prod; do
   has "r1: README shows the $short URL" "$readme_text" "https://deploy-anywhere-vm-$short.akpdemoapps.link"
 done
 has 'r2: "Start and stop" says to promote wake first' "$start_text" 'Promote `wake` before every demo'
@@ -326,6 +363,11 @@ has 'r6: README says when the VMs stop and how to restart the clock' "$start_tex
   "3 to 4 hours after its last wake or deploy" 'promote `wake` again: that restarts the clock'
 has 'r7: "Start and stop" says that waking never deploys' "$start_text" "Waking never deploys"
 has 'r7: "Known limits" says that wake recreates nothing' "$limits_text" '`wake` does not recreate anything'
+has "r8: README gives the yearly cost" "$readme_text" 'about $47 to $52 a year'
+hasnt "r8: README claims no rolling replacement" "$readme" "one at a time"
+has "r8: README says prod is down while its VM is replaced" "$readme_text" "prod is briefly down"
+has "r8: README shows how to name Freight" "$readme_text" '`<n>-<color>`' '`bad-<n>-<color>`' \
+  "kargo update freight --project deploy-anywhere-vm --old-alias <current> --new-alias 2-blue"
 hasnt "r7: README never says that wake recreates a stage" "$readme" 'wake` recreates' "recreates every stage"
 }
 

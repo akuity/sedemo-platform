@@ -26,5 +26,5 @@ spec:
   - stageSelector:
       name: qa
     autoPromotionEnabled: true
-  # sit, uat and prod are manual. No autoRollback on prod: a re-promotion
+  # uat and prod are manual. No autoRollback on prod: a re-promotion
   # would block on the human PR and change-request gates.

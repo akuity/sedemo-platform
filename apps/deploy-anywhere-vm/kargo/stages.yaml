@@ -1,4 +1,5 @@
-# Pipeline: dev -> qa -> sit -> uat -> prod.
+# Pipeline: dev -> qa and uat, side by side -> prod. prod takes only Freight
+# verified in both.
 #
 # Stages wake and sleep, at the end of this file, are outside the pipeline:
 # they start and stop the VMs, by hand only, and never deploy.
@@ -11,15 +12,15 @@
 #     (tasks.yaml);
 #   - verifies with AnalysisTemplate vm-health (analysis-template.yaml).
 #
-# dev, qa, sit push the render straight to rendered/deploy-anywhere-vm/<stage>.
+# dev, qa push the render straight to rendered/deploy-anywhere-vm/<stage>.
 # uat, prod open a PR into that branch and wait for a human to merge it;
 # prod also waits on a Jira CHANGE issue reaching Approved.
 #
 # When a re-promotion renders identical files (autoRollback, retries) the
 # commit is a no-op: direct stages push nothing new, PR stages skip the PR,
-# and each of these five Stages still converges the unchanged branch head:
-# dev, qa, sit the commit git-push reports, uat, prod the head vm-render
-# checked out. wake and sleep render and converge nothing.
+# and each of these four Stages still converges the unchanged branch head:
+# dev, qa the commit git-push reports, uat, prod the head vm-render checked
+# out. wake and sleep render and converge nothing.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:
@@ -128,59 +129,6 @@ spec:
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:
-  name: sit
-  namespace: deploy-anywhere-vm
-  annotations:
-    kargo.akuity.io/color: amber
-spec:
-  shard: sedemo-primary
-  requestedFreight:
-  - origin:
-      kind: Warehouse
-      name: app
-    sources:
-      stages:
-      - qa
-  - origin:
-      kind: Warehouse
-      name: base-image
-    sources:
-      stages:
-      - qa
-  verification:
-    analysisTemplates:
-    - name: vm-health
-    args:
-    - name: stage
-      value: sit
-    - name: hosts
-      value: sit.deploy-anywhere-vm.internal:8080
-    - name: smoke
-      value: "false"
-    - name: appVersion
-      value: ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-rollouts-app", warehouse("app")).Tag }}
-  promotionTemplate:
-    spec:
-      steps:
-      - task:
-          name: vm-render
-        as: render
-      - uses: git-push
-        as: push
-        config:
-          path: ./out
-          targetBranch: rendered/deploy-anywhere-vm/sit
-      - task:
-          name: vm-converge
-        vars:
-        - name: release
-          value: "${{ outputs.render.appVersion }} on ${{ outputs.render.baseTemplate }}"
-        - name: platformRef
-          value: ${{ outputs.push.commit }}
----
-apiVersion: kargo.akuity.io/v1alpha1
-kind: Stage
-metadata:
   name: uat
   namespace: deploy-anywhere-vm
   annotations:
@@ -193,13 +141,13 @@ spec:
       name: app
     sources:
       stages:
-      - sit
+      - dev
   - origin:
       kind: Warehouse
       name: base-image
     sources:
       stages:
-      - sit
+      - dev
   verification:
     analysisTemplates:
     - name: vm-health
@@ -296,28 +244,32 @@ metadata:
     kargo.akuity.io/color: red
 spec:
   shard: sedemo-primary
+  # All: Freight must be verified in qa and in uat. Without it, either is enough.
   requestedFreight:
   - origin:
       kind: Warehouse
       name: app
     sources:
       stages:
+      - qa
       - uat
+      availabilityStrategy: All
   - origin:
       kind: Warehouse
       name: base-image
     sources:
       stages:
+      - qa
       - uat
+      availabilityStrategy: All
   verification:
     analysisTemplates:
     - name: vm-health
     args:
     - name: stage
       value: prod
-    # Cut order item 2: list one host if prod drops to a single VM.
     - name: hosts
-      value: prod-1.deploy-anywhere-vm.internal:8080 prod-2.deploy-anywhere-vm.internal:8080
+      value: prod.deploy-anywhere-vm.internal:8080
     - name: smoke
       value: "false"
     - name: appVersion
@@ -351,7 +303,7 @@ spec:
 
             Gated by a Jira CHANGE issue. Once the issue is Approved and this
             PR is merged, the promotion runs aws-converge.yml for `prod`
-            (one VM at a time) against the merge commit.
+            against the merge commit.
       # Release diff for the change ticket: what prod runs now (previous
       # deploy pin) against what this promotion brings, for the app source,
       # the config chart, and the base image's OS packages.
@@ -397,7 +349,7 @@ spec:
                 - type: paragraph
                   content:
                   - type: text
-                    text: "Rendered config PR (exactly what lands on deploy-anywhere-vm-prod-1, deploy-anywhere-vm-prod-2): "
+                    text: "Rendered config PR (exactly what lands on deploy-anywhere-vm-prod): "
                   - type: text
                     text: "${{ outputs['open-pr']?.pr?.url ?? 'none, render identical to prod' }}"
                     marks:
@@ -588,7 +540,7 @@ spec:
             sharedSecretName: jira-access-secret
           commentOnIssue:
             issueKey: ${{ outputs.change.key }}
-            body: "Deployed ${{ outputs.render.appVersion }} on base ${{ outputs.render.baseTemplate }} to deploy-anywhere-vm-prod-1, deploy-anywhere-vm-prod-2 (rolling) and verified. App: ${{ outputs.converge.appLinks }}. Promotion: ${{ ctx.promotion }}."
+            body: "Deployed ${{ outputs.render.appVersion }} on base ${{ outputs.render.baseTemplate }} to deploy-anywhere-vm-prod and verified. App: ${{ outputs.converge.appLinks }}. Promotion: ${{ ctx.promotion }}."
 ---
 # wake: starts the VMs that exist and waits until they are healthy. It never
 # changes what is deployed.
@@ -614,7 +566,7 @@ spec:
           timeout: 120
       - uses: gha-wait-for-workflow
         as: wait
-        retry: {timeout: 120m, errorThreshold: 3}
+        retry: {timeout: 120m, errorThreshold: 16}   # 16: see vm-converge in tasks.yaml
         config:
           repoURL: https://github.com/akuity/sedemo-vm-infra
           runID: ${{ outputs.dispatch.runID }}
@@ -648,7 +600,7 @@ spec:
           timeout: 120
       - uses: gha-wait-for-workflow
         as: wait
-        retry: {timeout: 120m, errorThreshold: 3}
+        retry: {timeout: 120m, errorThreshold: 16}   # 16: see vm-converge in tasks.yaml
         config:
           repoURL: https://github.com/akuity/sedemo-vm-infra
           runID: ${{ outputs.dispatch.runID }}
