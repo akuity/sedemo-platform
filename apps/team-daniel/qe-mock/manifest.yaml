@@ -1,14 +1,9 @@
-# Mock QE suite runner used by the team-daniel `staging` QE gate.
+# Mock QE runner with Jenkins-shaped endpoints, used by the `qe-suite-gate` task.
+# Also used by apps/demo-fintech.
 #
-# This is a STAND-IN, not a real Jenkins. It exposes Jenkins-shaped endpoints so the
-# Kargo promotion can trigger an external job and block on its result using nothing but
-# generic `http` promotion steps. Point the same steps at a real Jenkins by swapping the
-# URLs in `qe-suite-gate` (apps/team-daniel/kargo/tasks.yaml) — no new Kargo step types.
-#
-#   POST /job/<job>/buildWithParameters   -> 201 {"number": N, ...}   (queue a build)
-#   GET  /job/<job>/<number>/api/json     -> {"building": bool, "result": "SUCCESS"|"FAILURE"}
-#   GET  /job/<job>/lastBuild/api/json    -> same, for the most recent build
-#   GET  /                                -> control UI: force the next result, set duration
+#   POST /job/<job>/buildWithParameters   queue a build
+#   GET  /job/<job>/<number>/api/json     build status (or lastBuild)
+#   GET  /                                control page: set next result and duration
 apiVersion: v1
 kind: ConfigMap
 metadata:

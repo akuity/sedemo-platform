@@ -7,7 +7,6 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "2"
     kargo.akuity.io/color: gray
-    kargo.akuity.io/argocd-context: '[{"name":"team-daniel-dev","namespace":"argocd"}]'
 spec:
   requestedFreight:
   - origin:
@@ -28,34 +27,38 @@ spec:
   promotionTemplate:
     spec:
       steps:
-      - uses: git-clone
+      # Show the image tag as the Freight's name in the UI.
+      - if: ${{ success() && ctx.targetFreight.origin.name == "guestbook" }}
+        uses: set-freight-alias
+        continueOnError: true
         config:
-          repoURL: https://github.com/akuity/sedemo-platform
-          checkout:
-          - branch: main
-            path: ./src
+          name: ${{ ctx.targetFreight.name }}
+          alias: ${{ imageFrom('ghcr.io/akuity/guestbook').Tag }}
+      - task:
+          name: update-env
       - uses: helm-template
         config:
-          path: ./src/apps/team-daniel/charts/guestbook
+          path: ./out/apps/team-daniel/charts/guestbook
           releaseName: guestbook
           valuesFiles:
-          - ./src/apps/team-daniel/env/${{ ctx.stage }}/config.yaml
-          - ./src/apps/team-daniel/env/${{ ctx.stage }}/image.yaml
+          - ./out/apps/team-daniel/env/${{ ctx.stage }}/image.yaml
+          - ./out/apps/team-daniel/env/${{ ctx.stage }}/config.yaml
+          - ./out/apps/team-daniel/env/${{ ctx.stage }}/feature-flags.yaml
           outPath: ./rendered
+      # Informational in dev; staging-security enforces it.
       - uses: opa-test
         continueOnError: true
         config:
           path: ./rendered
       - task:
-          name: promote-guestbook
+          name: publish
       - uses: teams-notify
         config:
           webhookURL: ${{ secret("teams-webhook")["teams-webhook"] }}
           title: "Promoted to ${{ ctx.stage }}"
-          message: "${{ ctx.targetFreight.origin.name == 'guestbook' ? 'Deployed guestbook ' + imageFrom('ghcr.io/akuity/guestbook').Tag + ' — OPA policy check passed (informational)' : ctx.targetFreight.origin.name == 'features' ? 'Feature flags updated in dev' : 'Dev environment configuration updated' }}"
+          message: "${{ ctx.targetFreight.origin.name == 'guestbook' ? 'Deployed guestbook ' + imageFrom('ghcr.io/akuity/guestbook').Tag : ctx.targetFreight.origin.name == 'features' ? 'Feature flags updated in dev' : 'Dev environment configuration updated' }}"
           stage: ${{ ctx.stage }}
-          freight: ${{ ctx.targetFreight.name }}
-
+          freight: ${{ ctx.targetFreight.alias }}
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
@@ -65,7 +68,6 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "2"
     kargo.akuity.io/color: amber
-    kargo.akuity.io/argocd-context: '[{"name":"team-daniel-staging-security","namespace":"argocd"}]'
 spec:
   requestedFreight:
   - origin:
@@ -88,19 +90,16 @@ spec:
   promotionTemplate:
     spec:
       steps:
-      - uses: git-clone
-        config:
-          repoURL: https://github.com/akuity/sedemo-platform
-          checkout:
-          - branch: main
-            path: ./src
+      - task:
+          name: update-env
       - uses: helm-template
         config:
-          path: ./src/apps/team-daniel/charts/guestbook
+          path: ./out/apps/team-daniel/charts/guestbook
           releaseName: guestbook
           valuesFiles:
-          - ./src/apps/team-daniel/env/${{ ctx.stage }}/config.yaml
-          - ./src/apps/team-daniel/env/${{ ctx.stage }}/image.yaml
+          - ./out/apps/team-daniel/env/${{ ctx.stage }}/image.yaml
+          - ./out/apps/team-daniel/env/${{ ctx.stage }}/config.yaml
+          - ./out/apps/team-daniel/env/${{ ctx.stage }}/feature-flags.yaml
           outPath: ./rendered
       - uses: opa-test
         config:
@@ -123,15 +122,14 @@ spec:
           runID: ${{ outputs['gha-dispatch'].runID }}
           expectedConclusion: success
       - task:
-          name: promote-guestbook
+          name: publish
       - uses: teams-notify
         config:
           webhookURL: ${{ secret("teams-webhook")["teams-webhook"] }}
           title: "Security Gates Passed — ${{ ctx.stage }}"
-          message: "${{ ctx.targetFreight.origin.name == 'guestbook' ? 'guestbook ' + imageFrom('ghcr.io/akuity/guestbook').Tag + ' cleared all gates: OPA policy OK, Trivy no critical CVEs, GHA integration tests OK' : 'Feature flags promoted through staging-security checks' }}"
+          message: "${{ ctx.targetFreight.origin.name == 'guestbook' ? 'guestbook ' + imageFrom('ghcr.io/akuity/guestbook').Tag + ' cleared all gates: OPA policy OK, Trivy no critical CVEs, GHA integration tests OK' : ctx.targetFreight.origin.name + ' cleared all staging-security gates' }}"
           stage: ${{ ctx.stage }}
-          freight: ${{ ctx.targetFreight.name }}
-
+          freight: ${{ ctx.targetFreight.alias }}
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
@@ -141,7 +139,6 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "2"
     kargo.akuity.io/color: blue
-    kargo.akuity.io/argocd-context: '[{"name":"team-daniel-staging","namespace":"argocd"}]'
 spec:
   requestedFreight:
   - origin:
@@ -167,20 +164,20 @@ spec:
   promotionTemplate:
     spec:
       steps:
-      # QE gate: trigger the external suite and hold the freight here until it
-      # reports back. Nothing is committed to git until QE passes.
+      # Nothing is committed until QE passes.
       - task:
           name: qe-suite-gate
       - task:
-          name: promote-guestbook
+          name: update-env
+      - task:
+          name: publish
       - uses: teams-notify
         config:
           webhookURL: ${{ secret("teams-webhook")["teams-webhook"] }}
           title: "Promoted to ${{ ctx.stage }}"
           message: "${{ ctx.targetFreight.origin.name == 'guestbook' ? 'guestbook ' + imageFrom('ghcr.io/akuity/guestbook').Tag + ' cleared the QE suite and deployed to staging — Kargo verification analysis running' : ctx.targetFreight.origin.name == 'features' ? 'Feature flags promoted to staging' : 'Staging configuration updated' }}"
           stage: ${{ ctx.stage }}
-          freight: ${{ ctx.targetFreight.name }}
-
+          freight: ${{ ctx.targetFreight.alias }}
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
@@ -190,7 +187,6 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "2"
     kargo.akuity.io/color: green
-    kargo.akuity.io/argocd-context: '[{"name":"team-daniel-prod-canary","namespace":"argocd"}]'
 spec:
   requestedFreight:
   - origin:
@@ -213,27 +209,14 @@ spec:
   promotionTemplate:
     spec:
       steps:
-      - uses: git-clone
-        config:
-          repoURL: https://github.com/akuity/sedemo-platform
-          checkout:
-          - branch: main
-            path: ./out
       - task:
-          name: pr-promote-prod-canary
-        vars:
-        - name: freightOrigin
-          value: ${{ ctx.targetFreight.origin.name }}
-      - uses: argocd-update
-        config:
-          apps:
-          - name: team-daniel-prod-canary
-            sources:
-            - repoURL: https://github.com/akuity/sedemo-platform
+          name: update-env
+      - task:
+          name: publish-pr
       - uses: teams-notify
         config:
           webhookURL: ${{ secret("teams-webhook")["teams-webhook"] }}
           title: "Canary Initiated — ${{ ctx.stage }}"
           message: "${{ ctx.targetFreight.origin.name == 'guestbook' ? 'Canary rollout started: guestbook ' + imageFrom('ghcr.io/akuity/guestbook').Tag + ' at 20% traffic, auto-promotes to 100% after 1 min' : ctx.targetFreight.origin.name == 'features' ? 'Feature flags updated in prod-canary via PR gate' : 'Production canary configuration updated' }}"
           stage: ${{ ctx.stage }}
-          freight: ${{ ctx.targetFreight.name }}
+          freight: ${{ ctx.targetFreight.alias }}
