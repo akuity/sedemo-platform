@@ -34,7 +34,7 @@ spec:
         app: gatekeeper-app
     spec:
       containers:
-        - image: "ghcr.io/akuity/sedemo-monorepo-gatekeeper-app:2de7a8b67f0ebd520b64a74304bdf989be5bcbe2"
+        - image: "ghcr.io/akuity/sedemo-monorepo-gatekeeper-app:8d8a3d14299c9484fb557db161f744ab4e2b1724"
           name: gatekeeper-app
           ports:
             - containerPort: 80
