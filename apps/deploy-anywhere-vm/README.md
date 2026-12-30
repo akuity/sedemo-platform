@@ -122,7 +122,9 @@ They do not load while the VMs sleep.
    `power` Freight each time. Waking never deploys: it starts the VMs that exist
    and waits until they answer. Only a promotion deploys.
 2. Green on `wake` means the last wake worked, not that the VMs are awake now.
-   The nightly sleep does not change it.
+   The automatic sleep does not change it. A stage stops by itself 3 to 4
+   hours after its last wake or deploy. For a longer demo, promote `wake` again:
+   that restarts the clock.
 3. The promotion shows Running while it waits for a lock or the run. Open the run
    link for detail.
 4. If you promote one while the other runs, the second waits per stage, then
@@ -154,7 +156,8 @@ They do not load while the VMs sleep.
    base-image Freight to each stage before any app Freight.
 6. Use `--latency 10`, not `--error-rate`, for the bad build: the app inverts the
    error rate.
-7. VMs sleep nightly at 03:17 UTC. The backstop is a job in the cluster, and
+7. A stage stops by itself 3 to 4 hours after its last wake or deploy, or later if
+   GitHub starts the run late. The backstop is a job in the cluster, and
    merging does not deploy it: someone must review the diff of the Argo CD
    Application `app-of-components` and sync it by hand. Once synced, the job runs
    daily at 05:17 UTC in dry-run: it only lists the demo VMs that have been running
@@ -166,8 +169,8 @@ They do not load while the VMs sleep.
 
 - A private DNS zone, `deploy-anywhere-vm.internal`, holds one name per VM. The
   shared ingress and the verification use those names.
-- The nightly sleep runs at 03:17 UTC. GitHub can start a scheduled run late or
-  skip it.
+- The automatic sleep runs hourly, at minute 17, and stops stages that have been
+  awake 3 hours or more. GitHub can start a scheduled run late or skip it.
 
 **Shared Freight:** both demos read the same config chart. Every `app` Freight you
 make here, the bad build included, also appears in `vm-demo` until that demo is

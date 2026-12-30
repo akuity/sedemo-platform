@@ -321,7 +321,9 @@ has 'r4: the first check is wake, 15 minutes ahead' \
 hasnt "r5: README names no cost control that does not exist" "$readme" "budget" "cost allocation"
 has "r5: README gives the time of the backstop" "$readme_text" "05:17 UTC"
 has "r6: README states the assumptions and the shared Freight" "$readme_text" \
-  "deploy-anywhere-vm.internal" "03:17 UTC" "vm-demo"
+  "deploy-anywhere-vm.internal" "3 hours or more. GitHub can start a scheduled run late" "vm-demo"
+has 'r6: README says when the VMs stop and how to restart the clock' "$start_text" \
+  "3 to 4 hours after its last wake or deploy" 'promote `wake` again: that restarts the clock'
 has 'r7: "Start and stop" says that waking never deploys' "$start_text" "Waking never deploys"
 has 'r7: "Known limits" says that wake recreates nothing' "$limits_text" '`wake` does not recreate anything'
 hasnt "r7: README never says that wake recreates a stage" "$readme" 'wake` recreates' "recreates every stage"
