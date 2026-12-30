@@ -9,7 +9,6 @@ dev → staging ─┬→ prod                    the healthy app
                ├→ prod-oom
                ├→ prod-crashloop
                ├→ progressing-resources
-               ├→ missing-storageclass
                ├→ network-issues
                └→ bad-config-value
 ```
@@ -25,7 +24,6 @@ Each scenario is its own Argo CD app and Kargo Stage, so you can run them in any
 | `prod-oom` | The container needs about 143Mi, but its limit is 128Mi | Incident opens | Raise memory to 178Mi |
 | `prod-crashloop` | The probes check port 30000, but the app listens on 3000 | Incident opens | Point both probes at 3000 |
 | `progressing-resources` | The pod asks for 32000Mi, more than any node has | Incident opens | Lower memory to 32Mi |
-| `missing-storageclass` | The volume claim names a storage class that doesn't exist | Incident opens | Diagnosis only (see Known limitations) |
 | `network-issues` | The Service selector matches no pods | You ask | Match the pod label |
 | `bad-config-value` | Production config points at the staging payments host | You ask | Use the production host |
 
@@ -81,5 +79,4 @@ They match on app name:
 
 ## Known limitations
 
-- `missing-storageclass` is for diagnosis. Kubernetes doesn't allow changing the storage class of an existing volume claim, so the agent can't patch it. The app stays Degraded, so an incident is always open. To start a new one, resolve the open one.
 - Freight only starts the sync. The scenarios don't deploy the image it contains.
