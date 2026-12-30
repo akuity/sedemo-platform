@@ -1,4 +1,5 @@
 # Staging stage values
+replicaCount: 0
 
 ingress:
   host: staging.smart.akpdemoapps.link

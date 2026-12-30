@@ -1,7 +1,5 @@
 # Dev stage values
-service:
-  targetPort: 8080
-
+replicaCount: 0
 
 ingress:
   host: dev.smart.akpdemoapps.link
