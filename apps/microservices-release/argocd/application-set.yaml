@@ -1,0 +1,41 @@
+# Each app errors until its stage's first promotion creates the rendered branch.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: microservices-release
+  namespace: argocd
+spec:
+  generators:
+  - matrix:
+      generators:
+      - list:
+          elements:
+          - service: backend
+          - service: adservice
+          - service: recommendationservice
+          - service: frontend
+          - service: loadgenerator
+      - list:
+          elements:
+          - env: dev
+          - env: prod
+  template:
+    metadata:
+      name: microservices-release-{{service}}-{{env}}
+      annotations:
+        kargo.akuity.io/authorized-stage: microservices-release:{{service}}-{{env}}
+    spec:
+      project: microservices-release
+      source:
+        repoURL: https://github.com/akuity/sedemo-platform
+        targetRevision: rendered/microservices-release/{{service}}-{{env}}
+        path: .
+      destination:
+        name: sedemo-primary
+        namespace: microservices-release-{{env}}
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+        - CreateNamespace=true

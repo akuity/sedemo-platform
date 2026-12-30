@@ -88,6 +88,10 @@ Per-PR Warehouses scope image discovery to `^pr-<N>-.+$` tags, preventing any cr
 
 **URLs:** `progressive-delivery-{stage}.akpdemoapps.link` · `prometheus.akpdemoapps.link`
 
+### Microservices: Grouped and Ordered Releases
+
+[`apps/microservices-release`](/apps/microservices-release/) releases Google's Online Boutique three ways: seven backend services in one promotion, three frontend services one at a time in a fixed order, and a load generator on its own schedule. It shows promotion patterns only, so everything is set to 0 replicas.
+
 ### Active-Active Multi-Region Deployment
 
 [`apps/active-active`](/apps/active-active/) demonstrates a high-availability multi-region pipeline with parallel dev regions, a convergence gate (both `dev-east` and `dev-west` must pass before staging advances), and a ServiceNow change management lifecycle split across `approve` and `close` stages.

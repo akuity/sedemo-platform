@@ -1,0 +1,239 @@
+# Grouped: all seven services move in one promotion.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: backend-dev
+  namespace: microservices-release
+  annotations:
+    kargo.akuity.io/color: green
+spec:
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: backend
+    sources:
+      direct: true
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: overlay
+          value: dev/backend
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: backend-prod
+  namespace: microservices-release
+  annotations:
+    kargo.akuity.io/color: green
+spec:
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: backend
+    sources:
+      stages:
+      - backend-dev
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: overlay
+          value: prod/backend
+---
+# Ordered: each service waits for the one before it.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: adservice-dev
+  namespace: microservices-release
+  annotations:
+    kargo.akuity.io/color: blue
+spec:
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: frontend
+    sources:
+      direct: true
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: overlay
+          value: dev/adservice
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: recommendationservice-dev
+  namespace: microservices-release
+  annotations:
+    kargo.akuity.io/color: blue
+spec:
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: frontend
+    sources:
+      stages:
+      - adservice-dev
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: overlay
+          value: dev/recommendationservice
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: frontend-dev
+  namespace: microservices-release
+  annotations:
+    kargo.akuity.io/color: blue
+spec:
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: frontend
+    sources:
+      stages:
+      - recommendationservice-dev
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: overlay
+          value: dev/frontend
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: adservice-prod
+  namespace: microservices-release
+  annotations:
+    kargo.akuity.io/color: cyan
+spec:
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: frontend
+    sources:
+      stages:
+      - frontend-dev
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: overlay
+          value: prod/adservice
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: recommendationservice-prod
+  namespace: microservices-release
+  annotations:
+    kargo.akuity.io/color: cyan
+spec:
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: frontend
+    sources:
+      stages:
+      - adservice-prod
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: overlay
+          value: prod/recommendationservice
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: frontend-prod
+  namespace: microservices-release
+  annotations:
+    kargo.akuity.io/color: cyan
+spec:
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: frontend
+    sources:
+      stages:
+      - recommendationservice-prod
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: overlay
+          value: prod/frontend
+---
+# Independent: moves on its own schedule.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: loadgenerator-dev
+  namespace: microservices-release
+  annotations:
+    kargo.akuity.io/color: purple
+spec:
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: loadgenerator
+    sources:
+      direct: true
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: overlay
+          value: dev/loadgenerator
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: loadgenerator-prod
+  namespace: microservices-release
+  annotations:
+    kargo.akuity.io/color: purple
+spec:
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: loadgenerator
+    sources:
+      stages:
+      - loadgenerator-dev
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: promote
+        vars:
+        - name: overlay
+          value: prod/loadgenerator

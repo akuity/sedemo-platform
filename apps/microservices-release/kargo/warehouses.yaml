@@ -1,0 +1,98 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: backend
+  namespace: microservices-release
+spec:
+  interval: 5m0s
+  # Google publishes the images one at a time. Wait until all of them match.
+  freightCreationCriteria:
+    expression: |
+      imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice').Tag == imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice').Tag
+      && imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice').Tag == imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice').Tag
+      && imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice').Tag == imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice').Tag
+      && imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice').Tag == imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice').Tag
+      && imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice').Tag == imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice').Tag
+      && imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice').Tag == imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice').Tag
+  subscriptions:
+  - image:
+      repoURL: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice
+  - image:
+      repoURL: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice
+  - image:
+      repoURL: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice
+  - image:
+      repoURL: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice
+  - image:
+      repoURL: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice
+  - image:
+      repoURL: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice
+  - image:
+      repoURL: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice
+  - git:
+      repoURL: https://github.com/akuity/sedemo-platform
+      branch: main
+      commitSelectionStrategy: NewestFromBranch
+      discoveryLimit: 10
+      includePaths:
+      - apps/microservices-release/components
+      - apps/microservices-release/base/backend
+      - apps/microservices-release/env/dev/backend
+      - apps/microservices-release/env/prod/backend
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: frontend
+  namespace: microservices-release
+spec:
+  interval: 5m0s
+  # Google publishes the images one at a time. Wait until all of them match.
+  freightCreationCriteria:
+    expression: |
+      imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice').Tag == imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice').Tag
+      && imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend').Tag == imageFrom('us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice').Tag
+  subscriptions:
+  - image:
+      repoURL: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice
+  - image:
+      repoURL: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice
+  - image:
+      repoURL: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/frontend
+  - git:
+      repoURL: https://github.com/akuity/sedemo-platform
+      branch: main
+      commitSelectionStrategy: NewestFromBranch
+      discoveryLimit: 10
+      includePaths:
+      - apps/microservices-release/components
+      - apps/microservices-release/base/adservice
+      - apps/microservices-release/env/dev/adservice
+      - apps/microservices-release/env/prod/adservice
+      - apps/microservices-release/base/recommendationservice
+      - apps/microservices-release/env/dev/recommendationservice
+      - apps/microservices-release/env/prod/recommendationservice
+      - apps/microservices-release/base/frontend
+      - apps/microservices-release/env/dev/frontend
+      - apps/microservices-release/env/prod/frontend
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: loadgenerator
+  namespace: microservices-release
+spec:
+  interval: 5m0s
+  subscriptions:
+  - image:
+      repoURL: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/loadgenerator
+  - git:
+      repoURL: https://github.com/akuity/sedemo-platform
+      branch: main
+      commitSelectionStrategy: NewestFromBranch
+      discoveryLimit: 10
+      includePaths:
+      - apps/microservices-release/components
+      - apps/microservices-release/base/loadgenerator
+      - apps/microservices-release/env/dev/loadgenerator
+      - apps/microservices-release/env/prod/loadgenerator

@@ -1,0 +1,17 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Project
+metadata:
+  name: microservices-release
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ProjectConfig
+metadata:
+  name: microservices-release
+  namespace: microservices-release
+spec:
+  stageLinks:
+  - title: Argo CD
+    description: The Argo CD Application for this stage
+    url: 'https://argo.akpdemoapps.link/applications/argocd/microservices-release-{{ .stage.metadata.name }}'

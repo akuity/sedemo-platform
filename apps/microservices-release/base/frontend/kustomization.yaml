@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- frontend.yaml
+- ingress.yaml
+patches:
+# Upstream exposes the store with a cloud load balancer. We use ingress.yaml.
+- patch: |-
+    $patch: delete
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: frontend-external
