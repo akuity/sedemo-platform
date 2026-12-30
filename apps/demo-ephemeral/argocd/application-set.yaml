@@ -1,49 +1,71 @@
-# The Warehouse and Stage for each open PR labeled "preview" in sedemo-monorepo.
+# Two apps for each open PR labeled "preview" in sedemo-monorepo: its Kargo
+# Warehouse and Stage, and the preview itself. They come from one ApplicationSet
+# so that both exist before Kargo's first promotion.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
-  name: demo-ephemeral-stages
+  name: demo-ephemeral-previews
   namespace: argocd
 spec:
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
   generators:
-  - pullRequest:
-      github:
-        owner: akuity
-        repo: sedemo-monorepo
-        tokenRef:
-          secretName: application-set-secret
-          key: token
-        labels:
-        - preview
-      requeueAfterSeconds: 180
+  - matrix:
+      generators:
+      - pullRequest:
+          github:
+            owner: akuity
+            repo: sedemo-monorepo
+            tokenRef:
+              secretName: application-set-secret
+              key: token
+            labels:
+            - preview
+          requeueAfterSeconds: 180
+      - list:
+          elements:
+          - app: demo-ephemeral
+          - app: demo-ephemeral-stage
   template:
     metadata:
-      name: 'demo-ephemeral-stage-pr-{{ .number }}'
+      name: '{{ .app }}-pr-{{ .number }}'
+      annotations:
+        kargo.akuity.io/authorized-stage: 'demo-ephemeral:pr-{{ .number }}'
     spec:
       project: demo-ephemeral
       source:
         repoURL: https://github.com/akuity/sedemo-platform
+        path: .
+      destination: {}
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+  templatePatch: |
+    spec:
+    {{- if eq .app "demo-ephemeral-stage" }}
+      source:
         targetRevision: main
         path: apps/demo-ephemeral/preview-stage
         helm:
           parameters:
           - name: prNumber
-            value: '{{ .number }}'
+            value: {{ .number | toJson }}
             forceString: true
           - name: branch
-            value: '{{ .branch }}'
+            value: {{ .branch | toJson }}
             forceString: true
       destination:
         name: kargo
         namespace: demo-ephemeral
-      syncPolicy:
-        automated:
-          prune: true
-          selfHeal: true
+    {{- else }}
+      source:
+        targetRevision: rendered/demo-ephemeral/pr-{{ .number }}
+      destination:
+        name: sedemo-primary
+        namespace: demo-ephemeral-pr-{{ .number }}
+    {{- end }}
 ---
-# The app for each of those PRs, and for dev, staging and prod.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
@@ -53,37 +75,25 @@ spec:
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
   generators:
-  - pullRequest:
-      github:
-        owner: akuity
-        repo: sedemo-monorepo
-        tokenRef:
-          secretName: application-set-secret
-          key: token
-        labels:
-        - preview
-      requeueAfterSeconds: 180
-      values:
-        stage: 'pr-{{ .number }}'
   - list:
       elements:
-      - values: {stage: dev}
-      - values: {stage: staging}
-      - values: {stage: prod}
+      - stage: dev
+      - stage: staging
+      - stage: prod
   template:
     metadata:
-      name: 'demo-ephemeral-{{ .values.stage }}'
+      name: 'demo-ephemeral-{{ .stage }}'
       annotations:
-        kargo.akuity.io/authorized-stage: 'demo-ephemeral:{{ .values.stage }}'
+        kargo.akuity.io/authorized-stage: 'demo-ephemeral:{{ .stage }}'
     spec:
       project: demo-ephemeral
       source:
         repoURL: https://github.com/akuity/sedemo-platform
-        targetRevision: 'rendered/demo-ephemeral/{{ .values.stage }}'
+        targetRevision: 'rendered/demo-ephemeral/{{ .stage }}'
         path: .
       destination:
         name: sedemo-primary
-        namespace: 'demo-ephemeral-{{ .values.stage }}'
+        namespace: 'demo-ephemeral-{{ .stage }}'
       syncPolicy:
         automated:
           prune: true

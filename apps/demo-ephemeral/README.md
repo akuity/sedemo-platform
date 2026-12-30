@@ -77,6 +77,7 @@ When it finishes, rerun the verification on the `gate` stage. It passes, and the
 
 - **PRs from forks get no preview.** GitHub doesn't let them push images.
 - **Only PRs that change `gatekeeper-app/` get an image**, so labeling any other PR creates a Stage with nothing to deploy.
+- **A new preview's link can show a certificate warning for up to a minute**, until its certificate is issued.
 - **A new preview's app shows an error in Argo CD** until its first promotion creates the branch it reads.
 - **`rendered/demo-ephemeral/pr-<N>` branches stay** after a PR closes.
 - **Only promote `staging` and `prod` by hand.** Promoting older Freight to an automatic stage pauses its automatic promotions until you promote the newest one.
