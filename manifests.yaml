@@ -23,7 +23,7 @@ spec:
           value: productcatalogservice:3550
         - name: DISABLE_PROFILER
           value: "1"
-        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7@sha256:69291992f5511e9199d08c24a3ceb6470b39461933304fbdad1c7ddfc7358fd9
+        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.8@sha256:a30127743e9895230a260a3ec5ab3aad58b206f823306c954e8e31f6648e4ec9
         livenessProbe:
           grpc:
             port: 8080
