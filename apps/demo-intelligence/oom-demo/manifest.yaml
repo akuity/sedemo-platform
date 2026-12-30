@@ -8,6 +8,9 @@ spec:
   # Keep this short enough for a demo but long enough to be unambiguous.
   progressDeadlineSeconds: 30
   replicas: 1
+  # Recreate stops the previously fixed pod from running next to the broken one.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/instance: oom

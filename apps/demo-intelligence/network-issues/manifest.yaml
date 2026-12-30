@@ -55,9 +55,8 @@ spec:
   type: ClusterIP
   # DEMO BUG (intentional): the pods are labeled
   # app.kubernetes.io/name=mismatch-selector, but this selector asks for
-  # "mismatch-selector" (missing the trailing "s"). The Service is created
-  # fine and Argo CD reports it Healthy, but it has zero endpoints, so all
-  # traffic to it fails. Fix: make the selector match the pod label.
+  # "wrong-mismatch-selector". Argo CD reports the Service Healthy, but it has
+  # no endpoints, so all traffic to it fails. Fix: match the pod label.
   selector:
     app.kubernetes.io/name: wrong-mismatch-selector
   ports:

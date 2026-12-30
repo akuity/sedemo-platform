@@ -98,6 +98,8 @@ kind: Application
 metadata:
   name: demo-intelligence-progressing-resources
   namespace: argocd
+  annotations:
+    kargo.akuity.io/authorized-stage: demo-intelligence:progressing-resources
 spec:
   project: demo-intelligence
   source:
@@ -116,6 +118,8 @@ kind: Application
 metadata:
   name: demo-intelligence-network-issues
   namespace: argocd
+  annotations:
+    kargo.akuity.io/authorized-stage: demo-intelligence:network-issues
 spec:
   project: demo-intelligence
   source:
@@ -134,6 +138,8 @@ kind: Application
 metadata:
   name: demo-intelligence-bad-config-value
   namespace: argocd
+  annotations:
+    kargo.akuity.io/authorized-stage: demo-intelligence:bad-config-value
 spec:
   project: demo-intelligence
   source:
