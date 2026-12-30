@@ -158,10 +158,10 @@ They do not load while the VMs sleep.
 
 ## Known limits
 
-1. The first promotion into qa, uat and prod errors: each needs both `app` and
-   `base-image` Freight, and the first promotion brings only one. Promoting the
-   other then works. qa does this on its own. For prod, both must also be verified
-   in both qa and uat.
+1. The first promotion into dev, qa, uat and prod can error: each needs both `app`
+   and `base-image` Freight, and the first promotion brings only one. Promoting the
+   other then works. dev and qa recover on their own. For prod, both must also be
+   verified in both qa and uat.
 2. After an auto-rollback, dev stays put until a person promotes.
 3. Re-verifying a stage while it sleeps fails. Wake first.
 4. A release after a destroy recreates dev and qa. `wake` does not recreate

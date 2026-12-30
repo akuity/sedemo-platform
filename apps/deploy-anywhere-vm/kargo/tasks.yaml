@@ -271,12 +271,13 @@ spec:
       timeout: 120
   # A backstop only: a failed run ends the promotion at the next poll. It
   # covers one converge or wake job (45m) and one sleep job (30m) ahead in the
-  # stage lock, plus this run's own 45m. errorThreshold: GitHub can answer 404
-  # for a run it has just created.
+  # stage lock, plus this run's own 45m.
+  # GitHub can answer 404 for a run it has just created. Kargo's retries start at
+  # 5ms and double, so errorThreshold 16 spans 2 to 3 minutes.
   - uses: gha-wait-for-workflow
     retry:
       timeout: 120m
-      errorThreshold: 3
+      errorThreshold: 16
     config:
       repoURL: ${{ vars.infraRepo }}
       runID: ${{ task.outputs.dispatch.runID }}

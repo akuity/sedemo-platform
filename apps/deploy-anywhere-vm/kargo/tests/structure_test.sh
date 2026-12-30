@@ -159,11 +159,11 @@ for stage in dev qa uat prod; do
 done
 
 # d. What vm-converge dispatches, and how long it waits.
-assert "d: vm-converge dispatches aws-converge.yml with stage and platform_ref, waits 120m with errorThreshold 3, uses no http step" "$dir/tasks.yaml" '
+assert "d: vm-converge dispatches aws-converge.yml with stage and platform_ref, waits 120m with errorThreshold 16, uses no http step" "$dir/tasks.yaml" '
   .[] | select(.metadata.name == "vm-converge") | .spec
   | ([.steps[] | select(.uses == "gha-dispatch-workflow") | .config | [.workflowFile, .ref, (.inputs | keys)]]
       == [["aws-converge.yml", "main", ["platform_ref", "stage"]]])
-    and ([.steps[] | select(.uses == "gha-wait-for-workflow") | .retry] == [{timeout: "120m", errorThreshold: 3}])
+    and ([.steps[] | select(.uses == "gha-wait-for-workflow") | .retry] == [{timeout: "120m", errorThreshold: 16}])
     and all(.steps[]; .uses != "http")
     and all(.vars[]; .name | test("vmid") | not)'
 
@@ -238,9 +238,9 @@ for stage in wake sleep; do
   assert "p8: $stage dispatches on main, timeout 120, never retried" "$dir/stages.yaml" "$defs"'
     [step("'"$stage"'"; "gha-dispatch-workflow") | [.as, .config.repoURL, .config.ref, .config.timeout, has("retry")]]
     == [["dispatch", "https://github.com/akuity/sedemo-vm-infra", "main", 120, false]]'
-  assert "p9: $stage waits up to 120m for its own run to succeed" "$dir/stages.yaml" "$defs"'
+  assert "p9: $stage waits up to 120m, errorThreshold 16, for its own run to succeed" "$dir/stages.yaml" "$defs"'
     [step("'"$stage"'"; "gha-wait-for-workflow") | [.retry, .config]]
-    == [[{timeout: "120m", errorThreshold: 3}, {
+    == [[{timeout: "120m", errorThreshold: 16}, {
         repoURL: "https://github.com/akuity/sedemo-vm-infra", runID: "${{ outputs.dispatch.runID }}",
         expectedConclusion: "success", pollInterval: "15s"}]]'
   assert "p12: $stage cannot deploy: no task, no converge, no ref" "$dir/stages.yaml" "$defs"'

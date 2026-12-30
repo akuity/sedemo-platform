@@ -566,7 +566,7 @@ spec:
           timeout: 120
       - uses: gha-wait-for-workflow
         as: wait
-        retry: {timeout: 120m, errorThreshold: 3}
+        retry: {timeout: 120m, errorThreshold: 16}   # 16: see vm-converge in tasks.yaml
         config:
           repoURL: https://github.com/akuity/sedemo-vm-infra
           runID: ${{ outputs.dispatch.runID }}
@@ -600,7 +600,7 @@ spec:
           timeout: 120
       - uses: gha-wait-for-workflow
         as: wait
-        retry: {timeout: 120m, errorThreshold: 3}
+        retry: {timeout: 120m, errorThreshold: 16}   # 16: see vm-converge in tasks.yaml
         config:
           repoURL: https://github.com/akuity/sedemo-vm-infra
           runID: ${{ outputs.dispatch.runID }}
