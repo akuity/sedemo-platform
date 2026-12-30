@@ -276,18 +276,19 @@ assert "p12: every Stage that runs vm-converge passes a platformRef" "$dir/stage
 assert "w1: prod-approval has no verification, so a successful promotion is the approval" "$dir/stages.yaml" "$defs"'
   [stage("prod-approval") | .spec | has("verification")] == [false]'
 # An exact list, so a step that pushes, deploys or runs a workflow cannot slip in.
-assert "w2: prod-approval only renders, compares, asks, waits and records" "$dir/stages.yaml" "$defs"'
+# It is also the order that y1 to y4 rely on.
+assert "w2: prod-approval only guards, renders, compares, asks, waits and records" "$dir/stages.yaml" "$defs"'
   [steps("prod-approval")[] | [(.uses // .task.name), .as]]
-  == [["vm-render","render"], ["git-clone","infra-prev"], ["vm-release-diff","diff"], ["jira","change"],
-      ["set-metadata",null], ["jira","change-approved"], ["jira","approval"],
-      ["record-audit-event","audit-change-approved"]]'
+  == [["fail","rejected-freight"], ["vm-render","render"], ["git-clone","infra-prev"], ["vm-release-diff","diff"],
+      ["set-metadata","remember-request"], ["jira","change"], ["set-metadata",null], ["jira","change-approved"],
+      ["jira","approval"], ["record-audit-event","audit-change-approved"], ["set-metadata","remember-approval"]]'
 assert "w3: prod-approval renders as prod-east, to read what prod runs now" "$dir/stages.yaml" "$defs"'
   [steps("prod-approval")[] | select(.as == "render") | .vars] == [[{name: "stage", value: "prod-east"}]]'
 assert "w3: the audit of a request names the promoted Stage, not the rendered one" "$dir/tasks.yaml" '
   [.[] | select(.metadata.name == "vm-render") | .spec.steps[] | select(.as == "audit-requested") | .config
     | [.data.stage, (.message | endswith(" to ${{ ctx.stage }}"))]] == [["${{ ctx.stage }}", true]]'
-assert "w4: the issue key is the only metadata, on the promoted Freight" "$dir/stages.yaml" "$defs"'
-  [steps("prod-approval")[] | select(.uses == "set-metadata") | .config.updates]
+assert "w4: the issue key is the only Freight metadata, on the promoted Freight" "$dir/stages.yaml" "$defs"'
+  [steps("prod-approval")[] | select(.uses == "set-metadata") | .config.updates | map(select(.kind != "Stage")) | select(. != [])]
   == [[{kind: "Freight", name: "${{ ctx.targetFreight.name }}", values: {"jira-issue-key": "${{ outputs.change.key }}"}}]]'
 assert "w4: prod-approval waits for that issue to be Approved" "$dir/stages.yaml" "$defs"'
   [steps("prod-approval")[] | select(.as == "change-approved") | .config.waitForStatus]
@@ -317,6 +318,60 @@ assert "w5: the issue names both prods and compares the app, the config chart an
   | if $got == $want and $issue.projectKey == "CHANGE"
       and $issue.summary == "deploy-anywhere-vm prod-east and prod-west: rollouts-app \(appver) on base \(base)"
     then true else {summary: $issue.summary, unexpected: ($got - $want), missing: ($want - $got)} end'
+
+# --- y: rejected Freight does not go out with an approval of the other kind ---
+# The Stage remembers in its metadata what it requested and what was approved. No
+# other Stage writes there, and prod-approval writes only its own.
+assert "y1: the last request is remembered before its issue is opened, with no issue key yet" "$dir/stages.yaml" "$defs"'
+  steps("prod-approval") | map(.as) as $order
+  | ($order | index("remember-request")) == ($order | index("change")) - 1
+    and (.[$order | index("remember-request")] | del(.as)) == {uses: "set-metadata", config: {updates: [
+      {kind: "Stage", name: "${{ ctx.stage }}", values: {
+        "requested-by": "${{ ctx.promotion }}", "requested-issue": "",
+        "requested-app": "${{ vars.heldApp }}", "requested-app-name": "app ${{ outputs.render.appVersion }}",
+        "requested-base-image": "${{ vars.heldBaseImage }}",
+        "requested-base-image-name": "base-image ${{ outputs.render.baseTemplate }}"}}]}}'
+assert "y2: the issue key is remembered right after the issue is opened, before the wait" "$dir/stages.yaml" "$defs"'
+  steps("prod-approval") | (map(.as) | index("change")) as $i
+  | [.[$i + 1] | .uses, (.config.updates[] | select(.kind == "Stage")), has("if")]
+    == ["set-metadata", {kind: "Stage", name: "${{ ctx.stage }}", values: {"requested-issue": "${{ outputs.change.key }}"}}, false]
+    and .[$i + 2].as == "change-approved"'
+assert "y3: the approval is remembered last, after the wait, and cannot be skipped" "$dir/stages.yaml" "$defs"'
+  steps("prod-approval") | .[-1] == {uses: "set-metadata", as: "remember-approval", retry: {errorThreshold: 3}, config: {updates: [
+      {kind: "Stage", name: "${{ ctx.stage }}", values: {
+        "approved-app": "${{ vars.heldApp }}", "approved-base-image": "${{ vars.heldBaseImage }}"}}]}}
+    and ([.[:-1][] | .config.updates[]?.values | keys[] | select(startswith("approved-"))] == [])'
+assert "y4: the guard is the first step, before any clone or Jira call, and nothing softens it" "$dir/stages.yaml" "$defs"'
+  steps("prod-approval")[0] | [.uses, .as, keys] == ["fail", "rejected-freight", ["as","config","if","uses","vars"]]'
+# An empty identity (kind not held) must stay empty, and reading it must not fail.
+assert "y5: held Freight is identified by its artifacts, image digest included" "$dir/stages.yaml" "$defs"'
+  "imageFrom(\"ghcr.io/akuity/sedemo-monorepo-rollouts-app\", warehouse(\"app\"))" as $image
+  | "commitFrom(\"https://github.com/akuity/sedemo-monorepo\", warehouse(\"app\"))" as $chart
+  | "commitFrom(\"https://github.com/akuity/sedemo-vm-infra\", warehouse(\"base-image\"))" as $infra
+  | [stage("prod-approval") | .spec.promotionTemplate.spec.vars[] | [.name, .value]]
+  == [["heldApp", ("${{ \($image) == nil ? \u0027\u0027 : \($image).Tag + \u0027@\u0027 + \($image).Digest"
+        + " + \u0027 chart@\u0027 + (\($chart)?.ID ?? \u0027\u0027) }}")],
+      ["heldBaseImage", "${{ \($infra) == nil ? \u0027\u0027 : \u0027infra@\u0027 + \($infra).ID }}"]]'
+# s3 holds the condition itself.
+assert "y6: rejected means held, requested last and not approved last" "$dir/stages.yaml" "$defs"'
+  def rejected($held; $kind): "${{ vars.\($held) != \u0027\u0027 && vars.\($held) == vars.memory?.[\u0027requested-\($kind)\u0027]"
+    + " && vars.\($held) != vars.memory?.[\u0027approved-\($kind)\u0027] }}";
+  [steps("prod-approval")[0].vars[] | [.name, .value]]
+  == [["memory", "${{ stageMetadata(ctx.stage) }}"], ["appRejected", rejected("heldApp"; "app")],
+      ["baseImageRejected", rejected("heldBaseImage"; "base-image")],
+      ["other", "${{ ctx.targetFreight.origin.name == \u0027app\u0027 ? \u0027base-image\u0027 : \u0027app\u0027 }}"]]'
+assert "y7: the guard says what was held back, that nothing is broken, and both ways out" "$dir/stages.yaml" "$defs"'
+  def key: "vars.memory[\u0027requested-issue\u0027]"; def other: "${{ vars.other }}";
+  steps("prod-approval")[0].config == {message: (
+    "prod-approval still holds ${{ vars.memory[\u0027requested-\u0027 + vars.other + \u0027-name\u0027] }}. "
+    + "${{ (\(key) ?? \u0027\u0027) != \u0027\u0027 ? \u0027It was requested in \u0027 + \(key)"
+    + " + \u0027 and not approved: that promotion did not succeed.\u0027"
+    + " : \u0027It was requested earlier and not approved: that promotion stopped before its Jira issue was recorded.\u0027 }} "
+    + "This promotion would release it too, so it stopped. Nothing is broken, and no Jira issue was opened. "
+    + "To continue, do one of these: (1) to leave it out, promote an approved \(other) Freight to prod-approval; "
+    + "(2) to request it again, promote the same \(other) Freight to prod-approval again. "
+    + "The Freight of this promotion is remembered and goes with either one.")}'
+
 assert "w9: no step of prod-approval sets continueOnError, so no release passes without its approval" "$dir/stages.yaml" "$defs"'
   steps("prod-approval") | if length > 0 and all(.[]; has("continueOnError") | not) then true
     else map(select(has("continueOnError")) | .as) end'
@@ -367,6 +422,9 @@ defs_if='
       + [{id: "Stage/prod-approval/infra-prev", cond:
             ("outputs.render.prevInfraCommit != \u0027\u0027 && "
               + "outputs.render.prevInfraCommit != outputs.render.infraCommit")},
+         {id: "Stage/prod-approval/rejected-freight", cond:
+            ("vars.memory?.[\u0027requested-by\u0027] != ctx.promotion && (vars.other == \u0027app\u0027 "
+              + "? vars.appRejected && !vars.baseImageRejected : vars.baseImageRejected && !vars.appRejected)")},
          {id: "PromotionTask/vm-render/need-app-freight", cond:
             "commitFrom(vars.appRepo, warehouse(\"app\")) == nil"},
          {id: "PromotionTask/vm-render/need-base-image-freight", cond:
@@ -381,7 +439,7 @@ assert "s1: every if starts with success() &&, so no step runs after a failure" 
   | [$exceptions[] | select([.kind, .object, .step, .reason] | all(.[]; type == "string" and test("\\S")) | not)] as $incomplete
   | [ifs[] | select(.if | test(form) | not) | select(id as $id | any($exceptions[]; id == $id) | not)] as $bad
   | if $incomplete == [] and $bad == [] then true else {bad: $bad, incomplete: $incomplete} end'
-assert "s2: exactly the six known steps have an if" "$dir" "$defs_if"'
+assert "s2: exactly the seven known steps have an if" "$dir" "$defs_if"'
   [ifs[] | id] | sort | same([conditions[].id])'
 assert "s3: the condition after success() is unchanged on each of them" "$dir" "$defs_if"'
   [ifs[] | {id: id, cond: ((.if | capture(form) | .cond) // .if)}] | sort_by(.id) | same([conditions[]])'
@@ -455,7 +513,7 @@ for short in dev qa prod-east prod-west; do
 done
 has 'r2: "Start and stop" says to promote wake first' "$start_text" 'Promote `wake` before every demo'
 count 'r2: "Start and stop" has eight items' "$(items "Start and stop")" 8
-count 'r3: "Known limits" has ten items' "$(items "Known limits")" 10
+count 'r3: "Known limits" has eleven items' "$(items "Known limits")" 11
 count 'r4: "Pre-demo checklist" has three items' "$(items "Pre-demo checklist")" 3
 has 'r4: the first check is wake, 15 minutes ahead' \
   "$(section "Pre-demo checklist" | awk '/^([0-9]+\.|[-*]) /{n++} n == 1' | tr -s '[:space:]' ' ')" '`wake`' '15 minutes'
@@ -478,8 +536,14 @@ has 'r9: "Known limits" covers the first release, failures and rollbacks' "$limi
   "has no app Freight yet" "Nothing is broken" "On prod-approval, promote the missing kind by hand" \
   "On the other stages, wait" "Only that second promotion opens an issue" "are approved separately" "A failed prod promotion is not retried" \
   "from the last render of prod-east only" "Promote the older Freight to each prod by hand" "Resume auto-promotion"
-has 'r10: "Known limits" covers the comment on a rejected issue and the second issue' "$limits_text" \
-  'its "Deployed" comment lands on the rejected issue' "opens another issue, which needs its own approval"
+has 'r10: "Known limits" covers rejected Freight, the comments and the second issue' "$limits_text" \
+  "It does not read a rejection from Jira" "It remembers only the last request" "goes around prod-approval and this check" \
+  "comments on the last issue it opened itself, which can be an older or a rejected one" "leaves no comment if it never opened one" \
+  "gets a comment only for the kind that opened it" "opens another issue, which needs its own approval"
+has "r11: the talk track says what a rejection stops, and both ways out" "$readme_text" \
+  "that promotion stops at its first step, opens no Jira issue" "promote an approved Freight of the same kind to prod-approval" \
+  "promote the same Freight to prod-approval again" "so the new issue covers both"
+hasnt "r11: README no longer says that rejected Freight goes out with the next approval" "$readme" "includes the rejected freight too"
 has "r10: README says that every stage has been deployed live" "$readme_text" \
   "prod-approval, prod-east and prod-west have been deployed live" "this page gives no measured times"
 hasnt "r10: README calls no first promotion an error" "$readme" "not been deployed yet" "can error" "one errors"
