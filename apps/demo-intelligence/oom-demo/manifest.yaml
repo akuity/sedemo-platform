@@ -11,6 +11,9 @@ spec:
   # Recreate stops the previously fixed pod from running next to the broken one.
   strategy:
     type: Recreate
+  # Delete old ReplicaSets. Reusing one doesn't restart the progress deadline, so
+  # the app would stay Progressing and no incident would open.
+  revisionHistoryLimit: 0
   selector:
     matchLabels:
       app.kubernetes.io/instance: oom
@@ -21,6 +24,7 @@ spec:
         app.kubernetes.io/instance: oom
         app.kubernetes.io/name: oom-demo
     spec:
+      terminationGracePeriodSeconds: 1  # stress ignores SIGTERM
       containers:
         - args:
             - '--vm'
