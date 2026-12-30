@@ -4,9 +4,9 @@
 # deploy.yaml. Every key must exist here so the rendered file keeps one shape.
 stage         = "dev"
 vm_count      = 1
-app_version   = "53-purple"
-artifact      = "ghcr.io/akuity/sedemo-monorepo-rollouts-app:53-purple"
+app_version   = "55-blue"
+artifact      = "ghcr.io/akuity/sedemo-monorepo-rollouts-app:55-blue"
 base_template = "ubuntu-2404-arm64-base-202612300156"
 ami_id        = "ami-0b6bcf329fa983a1d"
-freight       = "bc8732fa2298c74a8379498c0c2c9d43e6138ec9"
-chart_commit  = "ae364882c5fbe11dc77e573e5d1e9fc1db0036f6"
+freight       = "ecd2f0b73e230078101fefe8f8f30a88f2d8e115"
+chart_commit  = "932123caad7ae50dada6b5b126713edd4963ba57"
