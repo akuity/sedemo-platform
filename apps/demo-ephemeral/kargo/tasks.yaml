@@ -69,7 +69,7 @@ spec:
   # Waits until this commit is the one answering.
   - uses: http
     as: smoke-test
-    if: ${{ quote(vars.replicas) != '0' }}
+    if: ${{ string(vars.replicas) != '0' }}
     retry:
       timeout: 5m
     config:
