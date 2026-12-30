@@ -6,9 +6,9 @@ Freight, gates and audit trail it uses for Kubernetes. It tells the
 releases to two production VMs at the same time, and the VMs sleep, so you start and
 stop them from Kargo.
 
-**Status:** dev and qa run live. prod-approval, prod-east and prod-west have not
-been deployed yet, and this page gives no measured times. Do the first prod release
-before a demo: it needs extra steps ([Known limits](#known-limits), item 1).
+**Status:** dev and qa run live, and prod-approval, prod-east and prod-west have
+been deployed live. The first release is done, so the next ones need none of its extra
+steps ([Known limits](#known-limits), item 1), and this page gives no measured times.
 
 ## The story
 
@@ -166,14 +166,19 @@ regions. The URLs do not load while the VMs sleep.
 
 ## Known limits
 
-1. The first promotion into dev, qa and prod-approval can error: each needs both
-   `app` and `base-image` Freight, and the first promotion brings only one. Promoting
-   the other then works. dev and qa recover on their own. For prod-approval, promote
-   the other Freight by hand: only that second promotion opens an issue, and the
-   issue shows `(none)` for what prod runs now. After the approval, each prod gets
-   two promotions on its own: one errors, and the other deploys both. The result
-   comment is skipped when the promotion that deploys is not the one for the Freight
-   that carries the issue key.
+1. The first promotion into a stage stops at its first step and shows Failed: a
+   stage needs both `app` and `base-image` Freight, and the first promotion brings
+   only one. The message says so, for example "dev has no app Freight yet. Nothing
+   is broken, and this promotion did nothing", and then what to do:
+   - On prod-approval, promote the missing kind by hand. Kargo remembers the first
+     Freight and takes it along. Only that second promotion opens an issue, which
+     shows `(none)` for what prod runs now if prod-east has never deployed.
+   - On the other stages, wait. Kargo normally promotes the missing kind on its own,
+     and that promotion deploys both. If it does not come, promote the missing kind
+     to that stage by hand. For a prod, it must first be approved in prod-approval.
+
+   On a prod, the result comment is skipped when the promotion that deploys is not
+   the one for the Freight that carries the issue key.
 2. `app` and `base-image` Freight are approved separately when they change
    separately: two promotions to prod-approval and two issues.
 3. A failed prod promotion is not retried. Promote the same Freight to that prod
@@ -202,6 +207,10 @@ regions. The URLs do not load while the VMs sleep.
    12 hours or more, and stops nothing. With dry-run turned off it stops them.
    The 12 hours count from the VM's last start: promoting `wake` while it runs does
    not restart them.
+9. If rejected `app` Freight later goes out with an approved `base-image` release, or
+   the reverse, its "Deployed" comment lands on the rejected issue.
+10. Promoting Freight that prod-approval already holds opens another issue, which needs
+    its own approval.
 
 ## Assumptions
 
