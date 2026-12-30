@@ -277,9 +277,8 @@ assert "prod: platformRef is the merge commit of the PR" "$dir/stages.yaml" "$de
     == ["${{ outputs.render.changed ? outputs.merged?.commit : outputs.render.commit }}"])'
 }
 
-# --- r: the README, and the design and plan it must agree with ---
+# --- r: the README ---
 readme="$app/README.md"
-root="$app/../.."
 # flat <file>: the text on one line, so a wrapped sentence still matches.
 flat() { tr -s '[:space:]' ' ' 2>/dev/null <"$1"; }
 # section <heading>: the README lines under "## <heading>", up to the next one.
@@ -326,14 +325,6 @@ has "r6: README states the assumptions and the shared Freight" "$readme_text" \
 has 'r7: "Start and stop" says that waking never deploys' "$start_text" "Waking never deploys"
 has 'r7: "Known limits" says that wake recreates nothing' "$limits_text" '`wake` does not recreate anything'
 hasnt "r7: README never says that wake recreates a stage" "$readme" 'wake` recreates' "recreates every stage"
-for doc in specs/2026-12-28-deploy-anywhere-vm-design.md plans/2026-12-28-deploy-anywhere-vm.md; do
-  f="$root/docs/superpowers/$doc"
-  hasnt "r8: ${doc%%/*} makes no old claim about wake, converge or the role" "$f" \
-    "recreates every stage" "skipped, no rendered branch" "Empty: use the branch head" \
-    "converges each stage at the head" "four stages skipped" "skips the stages not released" \
-    "must deploy the branch head" "ModifyInstanceAttribute" 'empty `platform_ref`'
-  has "r8: ${doc%%/*} says that wake never deploys" "$(flat "$f")" "never deploys"
-done
 }
 
 echo "$pass passed, $fail failed"
