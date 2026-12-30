@@ -28,7 +28,7 @@ Every promotion is manual.
 
 ## Pre-demo checklist
 
-1. In the [Kargo project](https://kargo.akpdemoapps.link/project/microservices-release), check that `backend` and `frontend` each have a Freight that isn't in dev yet. If not, [make one](#making-freight).
+1. In the [Kargo project](https://kargo.akpdemoapps.link/project/microservices-release), check that `backend` and `frontend` each have a Freight that has never been promoted. If not, [make one](#making-freight). A Freight that has already been through every stage can be promoted to any of them, so it won't show the order being enforced.
 2. To show the ordered pattern part-way through, promote that Freight to `adservice-dev` only.
 
 ## Talk track
@@ -42,6 +42,8 @@ Every promotion is manual.
 ## Making Freight
 
 Kargo picks up new Google releases by itself, but they are not frequent. To make Freight from an older version, open the Warehouse in Kargo, create Freight, and pick the same tag for every image and the newest commit. `v0.10.6` is the oldest version available.
+
+Kargo won't create the same Freight twice. If every version has been used, pick a combination that hasn't, such as an older tag for one image.
 
 ## Run it for real
 
