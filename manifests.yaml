@@ -19,7 +19,7 @@ spec:
       - env:
         - name: REDIS_ADDR
           value: redis-cart:6379
-        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.7@sha256:e5310c2aa45732e351c55c88051700d958dc7ed2693e66405fc6c70cf080109e
+        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/cartservice:v0.10.8@sha256:1374d4949d53f20f81542a954d99b11ac2ccecac411bb1352811c2e69e77e34e
         livenessProbe:
           grpc:
             port: 7070
@@ -181,7 +181,7 @@ spec:
           value: currencyservice:7000
         - name: CART_SERVICE_ADDR
           value: cartservice:7070
-        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.7@sha256:f0e72ff7b438dd2e8776fb142d5132cfa5ba02c523466f1491270c576412d33f
+        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/checkoutservice:v0.10.8@sha256:781f06ad469ed1c1b1199d8d29c4507ebeab58491cecfa5999dad77c35404033
         livenessProbe:
           grpc:
             port: 5050
@@ -257,7 +257,7 @@ spec:
           value: "7000"
         - name: DISABLE_PROFILER
           value: "1"
-        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.7@sha256:c581681bbf9abec8563e520aac3f3dbe3e7498853b6eb263193bc80c87e42f74
+        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/currencyservice:v0.10.8@sha256:3d92f1130a38c0f5a8096395a43476b71258923ce3447060fc89ecf7f549f3be
         livenessProbe:
           grpc:
             port: 7000
@@ -335,7 +335,7 @@ spec:
           value: "8080"
         - name: DISABLE_PROFILER
           value: "1"
-        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.7@sha256:1142813191b50f7e74bd1d8957d3b272496e9648b745d2c9914752b94356eade
+        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/emailservice:v0.10.8@sha256:2f6bb1a1089cd8cef247d44801945fd22a158bb07b9a1e6c52e5ccac190d8b72
         livenessProbe:
           grpc:
             port: 8080
@@ -414,7 +414,7 @@ spec:
           value: "50051"
         - name: DISABLE_PROFILER
           value: "1"
-        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.7@sha256:e1ff27c553f7e0c31f4a10f1950ec0ee34cd41d77dd819b1fcfa139273891602
+        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/paymentservice:v0.10.8@sha256:8a02dae28f8e3acec259cb22d208f9f2c62da9b3d9318047474ade345334c504
         livenessProbe:
           grpc:
             port: 50051
@@ -491,7 +491,7 @@ spec:
           value: "3550"
         - name: DISABLE_PROFILER
           value: "1"
-        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.7@sha256:ba573405e9b03ea29970185eeaf0a9de9db7400b9104695e39d4dfc0fb651cb5
+        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/productcatalogservice:v0.10.8@sha256:ecdde8a5a14e888f6df7c142fc29a4e6bc9378493ad54924b96c736651520c32
         livenessProbe:
           grpc:
             port: 3550
@@ -568,7 +568,7 @@ spec:
           value: "50051"
         - name: DISABLE_PROFILER
           value: "1"
-        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.7@sha256:3984397422ef1b45bd8a7c6736f935f4b6a41a1724ea39f9563b26733ed633e4
+        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/shippingservice:v0.10.8@sha256:af383e894008bd6e9b6a7cb4dbce23dea84664c2f1b7b0133be2c2a28d13bfed
         livenessProbe:
           grpc:
             port: 50051
