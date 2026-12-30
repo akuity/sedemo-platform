@@ -1,0 +1,4 @@
+apiVersion: v2
+name: preview-stage
+description: The Kargo Warehouse and Stage for one pull request
+version: 0.2.0

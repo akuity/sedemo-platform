@@ -1,0 +1,24 @@
+# One Warehouse per PR, so a preview can't pick up another PR's image.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: pr-{{ required "prNumber is required" .Values.prNumber }}
+  namespace: demo-ephemeral
+spec:
+  # Only pair a commit with the image built from it.
+  freightCreationCriteria:
+    expression: |
+      imageFrom('ghcr.io/akuity/sedemo-monorepo-gatekeeper-app').Tag ==
+        'pr-{{ .Values.prNumber }}-' + commitFrom('https://github.com/akuity/sedemo-monorepo').ID
+  subscriptions:
+  - git:
+      repoURL: https://github.com/akuity/sedemo-monorepo
+      branch: {{ required "branch is required" .Values.branch | quote }}
+      commitSelectionStrategy: NewestFromBranch
+      discoveryLimit: 5
+  - image:
+      repoURL: ghcr.io/akuity/sedemo-monorepo-gatekeeper-app
+      imageSelectionStrategy: NewestBuild
+      discoveryLimit: 5
+      allowTagsRegexes:
+      - ^pr-{{ .Values.prNumber }}-[0-9a-f]{40}$

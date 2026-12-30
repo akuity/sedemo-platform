@@ -1,0 +1,49 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: pr-{{ .Values.prNumber }}
+  namespace: demo-ephemeral
+  annotations:
+    kargo.akuity.io/color: sky
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: pr-{{ .Values.prNumber }}
+    sources:
+      direct: true
+  promotionTemplate:
+    spec:
+      vars:
+      - name: prNumber
+        value: {{ .Values.prNumber | quote }}
+      # Kargo's expressions, kept as they are by Helm.
+      {{- `
+      steps:
+      - task:
+          name: deploy
+        vars:
+        - name: imageTag
+          value: ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-gatekeeper-app").Tag }}
+        - name: replicas
+          value: "1"
+      - uses: http
+        as: pr-comment
+        config:
+          method: POST
+          url: https://api.github.com/repos/akuity/sedemo-monorepo/issues/${{ vars.prNumber }}/comments
+          headers:
+          - name: Authorization
+            value: Bearer ${{ sharedSecret('github-pr-token').token }}
+          - name: Accept
+            value: application/vnd.github+json
+          - name: X-GitHub-Api-Version
+            value: "2022-11-28"
+          successExpression: response.status == 201
+          failureExpression: response.status != 201
+          body: |
+            ${{ quote({
+              "body": "## Preview ready\n\n**URL:** https://demo-ephemeral-" + ctx.stage + ".akpdemoapps.link\n**Commit:** " + commitFrom("https://github.com/akuity/sedemo-monorepo").ID + "\n\n_Deployed by [Kargo](https://kargo.akpdemoapps.link/project/demo-ephemeral/stage/" + ctx.stage + ")_"
+            }) }}
+      ` | trimSuffix "      " }}
