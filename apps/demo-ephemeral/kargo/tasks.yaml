@@ -16,7 +16,7 @@ spec:
   - name: name
     value: demo-ephemeral-${{ ctx.stage }}
   - name: imageTag
-    value: ${{ commitFrom("https://github.com/akuity/sedemo-monorepo").ID }}
+    value: ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-gatekeeper-app").Tag }}
   - name: replicas
     value: "0"
   steps:

@@ -21,8 +21,5 @@ spec:
       name: regex:^pr-\d+$
     autoPromotionEnabled: true
   - stageSelector:
-      name: gate
-    autoPromotionEnabled: true
-  - stageSelector:
       name: dev
     autoPromotionEnabled: true
