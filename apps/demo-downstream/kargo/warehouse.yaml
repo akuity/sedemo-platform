@@ -14,4 +14,30 @@ spec:
       branch: main
       commitSelectionStrategy: NewestFromBranch
       includePaths:
+      - apps/demo-downstream/chart
       - apps/demo-downstream/config
+      excludePaths:
+      - apps/demo-downstream/config/instances
+---
+# Customer E is pinned: only the version below, whatever the train ships.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: customer-e-pinned
+  namespace: demo-downstream
+spec:
+  subscriptions:
+  - image:
+      repoURL: ghcr.io/akuity/guestbook
+      imageSelectionStrategy: SemVer
+      constraint: 0.0.1
+      discoveryLimit: 5
+  - git:
+      repoURL: https://github.com/akuity/sedemo-platform
+      branch: main
+      commitSelectionStrategy: NewestFromBranch
+      includePaths:
+      - apps/demo-downstream/chart
+      - apps/demo-downstream/config
+      excludePaths:
+      - apps/demo-downstream/config/instances

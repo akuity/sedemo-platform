@@ -1,188 +1,108 @@
-# Downstream — Multi-Tenant Release Train Demo
+# demo-downstream
 
-**Use case:** A SaaS platform vendor (trading platforms, fintech) deploys single-tenant apps per customer namespace in shared clusters. They need to ship coordinated releases across a growing fleet of customers × regions × environments without a config file explosion.
+One release train for many customers, without a config file for every combination.
 
----
+**Story:** a SaaS vendor runs its product for five customers across two regions and four environments. Every customer gets the same release, with a few differences in config, timing or version.
 
-## The Problem
+**Main point:** adding a setting, a customer or an exception is a small change in one place, however many customers you have.
 
-Every combination of (customer × region × env) produces a folder with slightly different config. Adding a single new parameter means editing hundreds of files. The cartesian product is materialized in Git and grows with every new customer.
-
-## The Solution: Two Axes, Never Multiplied
-
-| Axis | What changes | Who manages it |
-|---|---|---|
-| **Version (the train)** | Which image versions make up a release | Kargo Warehouse + Stages |
-| **Config (composition)** | base ← region ← customer ← env values | Layered Helm values + ApplicationSet |
-
-A new parameter touches `config/base/values.yaml` once — O(1) forever. A new customer adds one file to `config/instances/`. These two axes never multiply each other.
-
-Both axes flow through the same Kargo pipeline. The Warehouse subscribes to the image registry **and** the config directory — a change to either creates new Freight.
-
----
-
-## Customers (5)
-
-| Customer | Tier | ID | Notes |
-|---|---|---|---|
-| customer-a | standard | crd-0001 | Always on main train |
-| customer-b | premium | crd-0002 | Change-freeze in US east (end-of-quarter) |
-| customer-c | enterprise | crd-0003 | UAT sign-off + change-freeze in EU west (GDPR window) |
-| customer-d | standard | crd-0004 | Change-freeze in US east |
-| customer-e | premium | crd-0005 | Main train, EU west |
-
-## Instances (16 total across 4 namespaces)
-
-| Instance | Namespace | Stage | Compliance |
-|---|---|---|---|
-| customer-a / us-east / dev | demo-downstream-dev | dev-us | standard |
-| customer-b / us-east / dev | demo-downstream-dev | dev-us | standard |
-| customer-d / us-east / dev | demo-downstream-dev | dev-us | standard |
-| customer-a / eu-west / dev | demo-downstream-dev | dev-eu | gdpr |
-| customer-b / eu-west / dev | demo-downstream-dev | dev-eu | gdpr |
-| customer-c / eu-west / dev | demo-downstream-dev | dev-eu | gdpr |
-| customer-e / eu-west / dev | demo-downstream-dev | dev-eu | gdpr |
-| customer-a / us-east / staging | demo-downstream-staging | staging | standard |
-| customer-a / eu-west / staging | demo-downstream-staging | staging | gdpr |
-| customer-c / eu-west / uat | demo-downstream-uat | uat-customer-c | gdpr |
-| customer-a / us-east / prod | demo-downstream-prod | prod-us-east | standard |
-| customer-b / us-east / prod | demo-downstream-prod | prod-us-east-customer-b ⚠️ | standard |
-| customer-d / us-east / prod | demo-downstream-prod | prod-us-east-customer-d ⚠️ | standard |
-| customer-a / eu-west / prod | demo-downstream-prod | prod-eu-west | gdpr |
-| customer-e / eu-west / prod | demo-downstream-prod | prod-eu-west | gdpr |
-| customer-c / eu-west / prod | demo-downstream-prod | prod-eu-west-customer-c ⚠️ | gdpr |
-
----
-
-## Config Hierarchy
+## Pipeline
 
 ```
-config/
-├── base/values.yaml          ← schema + defaults; new params land here once
-├── regions/
-│   ├── us-east.yaml          ← datacenter: nyc
-│   └── eu-west.yaml          ← datacenter: lon, complianceMode: gdpr
-├── customers/
-│   ├── customer-a.yaml       ← standard, crd-0001, 200 max connections
-│   ├── customer-b.yaml       ← premium, crd-0002, advancedAnalytics: true
-│   ├── customer-c.yaml       ← enterprise, crd-0003, riskEngine: v2
-│   ├── customer-d.yaml       ← standard, crd-0004, 300 max connections
-│   └── customer-e.yaml       ← premium, crd-0005, advancedAnalytics: true
-├── envs/
-│   ├── dev.yaml              ← replicas: 0, logLevel: debug
-│   ├── staging.yaml          ← replicas: 0, logLevel: info
-│   ├── uat.yaml              ← replicas: 0, logLevel: info
-│   └── prod.yaml             ← replicas: 0, logLevel: warn
-└── instances/
-    └── customer-*.yaml       ← one file per instance; drives the AppSet
+dev-us ─┬→ staging → qa ─┬→ prod-us-east ─┬→ prod-eu-west
+dev-eu ─┘    (approval)  │                ├→ prod-us-east-customer-b   change freeze
+                         │                └→ prod-us-east-customer-d   change freeze
+                         └→ uat-customer-c → prod-eu-west-customer-c   UAT, then change freeze
+
+prod-eu-west-customer-e                                                pinned version
 ```
 
-Merge order (last wins): `base ← region ← customer ← env`
+- **Automatic:** both dev stages, `staging`, `uat-customer-c`, `prod-us-east`, and `prod-eu-west` two minutes after it.
+- **By hand:** `qa` and every prod stage named after a customer.
 
----
+Everything runs **0 replicas**, so there is no page to open. Show Kargo, Argo CD and Git.
 
-## Kargo Pipeline (11 stages)
+## How it works
 
-```
-Warehouse  (image: ghcr.io/akuity/guestbook  +  git: config/)
-    │  Freight = image tag + config commit
-    │
-    ├─► dev-us (auto) ──► a, b, d  /  us-east  /  dev
-    └─► dev-eu (auto) ──► a, b, c, e  /  eu-west  /  dev
+| Question | Where it lives |
+|---|---|
+| What does a customer run? | `config/`: base, then region, customer and environment. The last file wins. |
+| Which stage is a customer in? | One small file per deployment in `config/instances/` |
+| What is each stage running? | `releases/<stage>/`: the chart, config and image tag from its last promotion |
 
-    both pass ──► staging (auto, convergence) ──► customer-a / us-east + eu-west / staging
-                             │
-                        qa (manual)
-                             │
-              ┌──────────────┼─────────────────────────┐
-              ▼              ▼                          ▼
-    prod-us-east (auto)   prod-eu-west (auto, 2m soak)  uat-customer-c (auto)
-    customer-a/us-east    customer-a, e / eu-west         customer-c / eu-west / uat
-         │                        │                              │
-         ├─ customer-b ⚠️          └─ customer-c ⚠️               └─► prod-eu-west-customer-c ⚠️
-         └─ customer-d ⚠️
-```
+A promotion copies the chart, config and image tag from the Freight into `releases/<stage>/`. Argo CD applies that to every customer in the stage. Stages don't list their customers, so new ones need no pipeline changes.
 
-⚠️ = change-freeze lane. Freight is queued; a human promotes when the maintenance window opens.
+## Pre-demo checklist
 
-`uat-customer-c` auto-promotes from qa so customer-c always has a validated build ready. Their prod approval is a separate manual step.
+- [ ] All stages in the [Kargo project](https://kargo.akpdemoapps.link/project/demo-downstream) are healthy.
+- [ ] `customer-f` doesn't exist (see Reset).
+- [ ] You have pushed a config change, so there is new Freight to promote.
 
-Each promotion renders from the **exact config commit captured in Freight** (`commitFrom()`).
+## Talk track
 
----
+### 1. Add a setting once
 
-## Demo Moments
+Add a line under `featureFlags:` in `config/base/values.yaml`, then commit and push to `main`:
 
-### Act 1 — O(1) config change
-
-```bash
-# Touch one file — all 16 instances get the new param
-echo "  newRiskEngine: false" >> config/base/values.yaml
-git commit -am "feat: add newRiskEngine feature flag"
-git push
+```yaml
+featureFlags:
+  newRiskEngine: false
 ```
 
-The Warehouse detects the new commit on `apps/demo-downstream/config/`, creates new Freight, and auto-promotes to `dev-us` and `dev-eu` in parallel. The git commit to `rendered/` shows the new key appearing in every `manifests.yaml` — that diff is the blast radius, visible in git before it reaches prod.
+New Freight appears and goes to both dev regions and `staging`. In Argo CD, every customer's ConfigMap in those stages has the setting. Prod doesn't yet: config is promoted the same way as an image.
 
-### Act 2 — Release train promotion
+### 2. One approval, two regions
 
-New image detected → Freight created → `dev-us` and `dev-eu` fire in parallel → both pass → `staging` auto-promotes (convergence gate, renders US + EU staging instances) → `qa` manual gate → `prod-us-east` auto-promotes → 2m soak → `prod-eu-west` fires. Meanwhile `uat-customer-c` auto-promotes from `qa` so customer-c can start UAT validation while prod waves are in flight.
+Promote the Freight to `qa`. `prod-us-east` follows by itself, then `prod-eu-west` two minutes later. `uat-customer-c` starts at the same time.
 
-One Freight. One approval. 16 instances across two regions.
+### 3. Customers with their own timing
 
-### Act 3 — Add a new customer
+- **Change freeze:** customers B and D wait until someone promotes them, for example in a maintenance window.
+- **Sign-off:** customer C has its own UAT stage and check, and its prod rolls out as a canary.
 
-```bash
-cat > config/instances/customer-f-us-east-dev.yaml <<EOF
+To freeze another customer, give it a stage like customer B's and change `stage:` in its instance file.
+
+### 4. A customer on a pinned version
+
+Customer E stays on `v0.0.1` while everyone else moves on. Its Warehouse, `customer-e-pinned`, only accepts that version. To move it, change `constraint` in `kargo/warehouse.yaml` and promote the new Freight.
+
+Use this for a few important customers. Each one adds a Warehouse and a Stage.
+
+### 5. Add a customer
+
+Create two files, then commit and push:
+
+```yaml
+# config/customers/customer-f.yaml
+config:
+  customerId: crd-0006
+  customerTier: standard
+  maxConnections: 200
+```
+
+```yaml
+# config/instances/customer-f-us-east-dev.yaml
 customer: customer-f
 region: us-east
 env: dev
 stage: dev-us
-EOF
-git commit -am "onboard customer-f"
-git push
 ```
 
-ArgoCD Application appears within ~30s. The next Kargo promotion includes it automatically.
+Argo CD creates the app, which shows an error until `dev-us` promotes the new config. That happens by itself. An existing customer in a new region only needs the instance file.
 
-### Act 4 — Change-freeze lanes
+## Reset
 
-`customer-b`, `customer-c`, and `customer-d` are already on dedicated Stage lanes — amber nodes in the Kargo UI with freight queued and waiting. When a maintenance window opens, click **Promote**. That's it.
+- Delete both `customer-f` files, commit and push. Then delete what it left in the cluster:
 
-To freeze any other customer: change one field in their `config/instances/` file to point at a holdback Stage.
+  ```sh
+  kubectl -n demo-downstream-dev delete deploy,svc,cm customer-f-us-east customer-f-us-east-config --ignore-not-found
+  ```
 
----
+- Remove any setting you added to `config/base/values.yaml`.
 
-## Key Talking Points
+## Known limitations
 
-- **O(1) parameter changes:** touch `base/values.yaml` once. Any key added under `featureFlags:` appears automatically in every instance's ConfigMap — the template ranges over the map dynamically. The rendered diff shows blast radius across all 16 instances before anything hits prod.
-- **No CI needed for config changes:** the Warehouse git subscription means config changes flow through the same Kargo pipeline as image promotions.
-- **4 namespaces, not 16:** all dev instances share `demo-downstream-dev`, all prod share `demo-downstream-prod`. Resources are distinguished by `customer-region` prefix from the Helm release name.
-- **Rendered manifests = real diffs:** every promotion is a real git commit. Rollback is `git revert`.
-- **Scale doesn't change the model:** 16 instances today, 300 next year. The hierarchy, pipeline, and task stay the same — only `config/instances/` grows.
-- **Holdbacks are exceptions:** dedicated Stage lanes for change-freeze customers are an escape hatch, not the default. Each lane is a one-line instance file change.
-
----
-
-## File Layout
-
-```
-apps/demo-downstream/
-├── argocd/
-│   ├── appproject.yaml       ← AppProject: demo-downstream
-│   └── appset.yaml           ← Git file generator → 16 Applications
-├── kargo/
-│   ├── project.yaml          ← Project + auto-promote policies
-│   ├── warehouse.yaml        ← image + git config/ subscriptions
-│   ├── tasks.yaml            ← render-instance PromotionTask (reused by all stages)
-│   └── stages.yaml           ← 11 stages
-├── chart/                    ← Helm chart; Release.Name drives resource names
-├── config/
-│   ├── base/                 ← schema + defaults
-│   ├── regions/              ← us-east, eu-west
-│   ├── customers/            ← a, b, c, d, e
-│   ├── envs/                 ← dev, staging, uat, prod
-│   └── instances/            ← one file per instance; AppSet reads these
-└── rendered/                 ← Kargo writes here; ArgoCD reads from here
-    └── <customer>/<region>/<env>/manifests.yaml
-```
+- Git shows config and version changes per stage, not the final manifests for each customer. Use the Argo CD diff for those.
+- Changes in `config/instances/` apply straight away, without a promotion.
+- Customer E's config changes skip `dev` and `staging`, so its stage is promoted by hand.
+- For customer-owned clusters and air-gapped sites, see [saas-fleet](../../demos/saas-fleet/README.md), which runs on a laptop.

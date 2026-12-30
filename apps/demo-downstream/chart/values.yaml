@@ -5,7 +5,7 @@ image:
 
 replicaCount: 0
 
-useRollout: false
+canaryInProd: false
 
 resources:
   limits:

@@ -13,6 +13,9 @@ spec:
   template:
     metadata:
       name: downstream-{{customer}}-{{region}}-{{env}}
+      labels:
+        demo-downstream/stage: '{{stage}}'
+        demo-downstream/customer: '{{customer}}'
       annotations:
         kargo.akuity.io/authorized-stage: demo-downstream:{{stage}}
         notifications.argoproj.io/subscriptions: |
@@ -24,7 +27,16 @@ spec:
       project: demo-downstream
       source:
         repoURL: https://github.com/akuity/sedemo-platform
-        path: apps/demo-downstream/rendered/{{customer}}/{{region}}/{{env}}
+        path: apps/demo-downstream/releases/{{stage}}/chart
+        helm:
+          releaseName: '{{customer}}-{{region}}'
+          # Last file wins.
+          valueFiles:
+          - ../config/base/values.yaml
+          - ../config/regions/{{region}}.yaml
+          - ../config/customers/{{customer}}.yaml
+          - ../config/envs/{{env}}.yaml
+          - ../version.yaml
       destination:
         name: sedemo-primary
         namespace: demo-downstream-{{env}}
