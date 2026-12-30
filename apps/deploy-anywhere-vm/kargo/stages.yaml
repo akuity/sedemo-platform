@@ -1,0 +1,656 @@
+# Pipeline: dev -> qa -> sit -> uat -> prod.
+#
+# Stages wake and sleep, at the end of this file, are outside the pipeline:
+# they start and stop the VMs, by hand only, and never deploy.
+#
+# Every Stage in the pipeline:
+#   - runs on the `sedemo-primary` shard, whose cluster is in the same VPC as
+#     the VMs (verification depends on that);
+#   - requests Freight from both Warehouses (app, base-image);
+#   - renders with PromotionTask vm-render and converges with vm-converge
+#     (tasks.yaml);
+#   - verifies with AnalysisTemplate vm-health (analysis-template.yaml).
+#
+# dev, qa, sit push the render straight to rendered/deploy-anywhere-vm/<stage>.
+# uat, prod open a PR into that branch and wait for a human to merge it;
+# prod also waits on a Jira CHANGE issue reaching Approved.
+#
+# When a re-promotion renders identical files (autoRollback, retries) the
+# commit is a no-op: direct stages push nothing new, PR stages skip the PR,
+# and each of these five Stages still converges the unchanged branch head:
+# dev, qa, sit the commit git-push reports, uat, prod the head vm-render
+# checked out. wake and sleep render and converge nothing.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: dev
+  namespace: deploy-anywhere-vm
+  annotations:
+    kargo.akuity.io/color: green
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: app
+    sources:
+      direct: true
+  - origin:
+      kind: Warehouse
+      name: base-image
+    sources:
+      direct: true
+  verification:
+    analysisTemplates:
+    - name: vm-health
+    args:
+    - name: stage
+      value: dev
+    - name: hosts
+      value: dev.deploy-anywhere-vm.internal:8080
+    - name: smoke
+      value: "false"
+    - name: appVersion
+      value: ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-rollouts-app", warehouse("app")).Tag }}
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: vm-render
+        as: render
+      - uses: git-push
+        as: push
+        config:
+          path: ./out
+          targetBranch: rendered/deploy-anywhere-vm/dev
+      - task:
+          name: vm-converge
+        vars:
+        - name: release
+          value: "${{ outputs.render.appVersion }} on ${{ outputs.render.baseTemplate }}"
+        - name: platformRef
+          value: ${{ outputs.push.commit }}
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: qa
+  namespace: deploy-anywhere-vm
+  annotations:
+    kargo.akuity.io/color: teal
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: app
+    sources:
+      stages:
+      - dev
+  - origin:
+      kind: Warehouse
+      name: base-image
+    sources:
+      stages:
+      - dev
+  verification:
+    analysisTemplates:
+    - name: vm-health
+    args:
+    - name: stage
+      value: qa
+    - name: hosts
+      value: qa.deploy-anywhere-vm.internal:8080
+    # Cut order item 1: set to "false" to drop the qa smoke checks.
+    - name: smoke
+      value: "true"
+    - name: appVersion
+      value: ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-rollouts-app", warehouse("app")).Tag }}
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: vm-render
+        as: render
+      - uses: git-push
+        as: push
+        config:
+          path: ./out
+          targetBranch: rendered/deploy-anywhere-vm/qa
+      - task:
+          name: vm-converge
+        vars:
+        - name: release
+          value: "${{ outputs.render.appVersion }} on ${{ outputs.render.baseTemplate }}"
+        - name: platformRef
+          value: ${{ outputs.push.commit }}
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: sit
+  namespace: deploy-anywhere-vm
+  annotations:
+    kargo.akuity.io/color: amber
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: app
+    sources:
+      stages:
+      - qa
+  - origin:
+      kind: Warehouse
+      name: base-image
+    sources:
+      stages:
+      - qa
+  verification:
+    analysisTemplates:
+    - name: vm-health
+    args:
+    - name: stage
+      value: sit
+    - name: hosts
+      value: sit.deploy-anywhere-vm.internal:8080
+    - name: smoke
+      value: "false"
+    - name: appVersion
+      value: ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-rollouts-app", warehouse("app")).Tag }}
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: vm-render
+        as: render
+      - uses: git-push
+        as: push
+        config:
+          path: ./out
+          targetBranch: rendered/deploy-anywhere-vm/sit
+      - task:
+          name: vm-converge
+        vars:
+        - name: release
+          value: "${{ outputs.render.appVersion }} on ${{ outputs.render.baseTemplate }}"
+        - name: platformRef
+          value: ${{ outputs.push.commit }}
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: uat
+  namespace: deploy-anywhere-vm
+  annotations:
+    kargo.akuity.io/color: orange
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: app
+    sources:
+      stages:
+      - sit
+  - origin:
+      kind: Warehouse
+      name: base-image
+    sources:
+      stages:
+      - sit
+  verification:
+    analysisTemplates:
+    - name: vm-health
+    args:
+    - name: stage
+      value: uat
+    - name: hosts
+      value: uat.deploy-anywhere-vm.internal:8080
+    - name: smoke
+      value: "false"
+    - name: appVersion
+      value: ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-rollouts-app", warehouse("app")).Tag }}
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: vm-render
+        as: render
+      # The PR diff is exactly what will land on the VM: rollouts-demo.env and the
+      # deploy pin (app version, artifact, base template).
+      - uses: git-push
+        as: pr-push
+        if: ${{ success() && (outputs.render.changed) }}
+        config:
+          path: ./out
+          generateTargetBranch: true
+      - uses: git-open-pr
+        as: open-pr
+        if: ${{ success() && (outputs.render.changed) }}
+        config:
+          repoURL: https://github.com/akuity/sedemo-platform
+          sourceBranch: ${{ outputs['pr-push'].branch }}
+          targetBranch: rendered/deploy-anywhere-vm/uat
+          title: "deploy-anywhere-vm uat: ${{ outputs.render.appVersion }} / ${{ outputs.render.baseTemplate }}"
+          description: |
+            Kargo promotion of Freight `${{ ctx.targetFreight.name }}` to `uat`.
+
+            - app: `${{ outputs.render.appVersion }}`
+            - base template: `${{ outputs.render.baseTemplate }}`
+            - promotion: https://kargo.akpdemoapps.link/project/${{ ctx.project }}/promotion/${{ ctx.promotion }}
+
+            Merging this PR lets the promotion continue: it then runs
+            aws-converge.yml for `uat` against the merge commit.
+      - uses: git-wait-for-pr
+        as: merged
+        if: ${{ success() && (outputs.render.changed) }}
+        config:
+          repoURL: https://github.com/akuity/sedemo-platform
+          prNumber: ${{ outputs['open-pr'].pr.id }}
+      # Audit: who merged the SysOps PR (human input). GitHub's public API
+      # reports merged_by; the PR lives in this public repo.
+      - uses: http
+        as: pr-info
+        if: ${{ success() && (outputs.render.changed) }}
+        retry:
+          errorThreshold: 3
+        config:
+          url: https://api.github.com/repos/akuity/sedemo-platform/pulls/${{ outputs['open-pr'].pr.id }}
+          headers:
+          - name: Accept
+            value: application/vnd.github+json
+          successExpression: response.status == 200
+          outputs:
+          - name: mergedBy
+            fromExpression: response.body.merged_by.login
+          - name: url
+            fromExpression: response.body.html_url
+      - uses: record-audit-event
+        as: audit-pr-merged
+        if: ${{ success() && (outputs.render.changed) }}
+        retry:
+          errorThreshold: 3
+        config:
+          type: pr-merged
+          actor: github:${{ outputs['pr-info'].mergedBy }}
+          message: "Rendered config PR #${{ outputs['open-pr'].pr.id }} for ${{ ctx.stage }} merged by ${{ outputs['pr-info'].mergedBy }}"
+          data:
+            pr: ${{ outputs['pr-info'].url }}
+            mergeCommit: ${{ outputs.merged.commit }}
+      - task:
+          name: vm-converge
+        vars:
+        - name: release
+          value: "${{ outputs.render.appVersion }} on ${{ outputs.render.baseTemplate }}"
+        - name: platformRef
+          value: "${{ outputs.render.changed ? outputs.merged?.commit : outputs.render.commit }}"
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod
+  namespace: deploy-anywhere-vm
+  annotations:
+    kargo.akuity.io/color: red
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: app
+    sources:
+      stages:
+      - uat
+  - origin:
+      kind: Warehouse
+      name: base-image
+    sources:
+      stages:
+      - uat
+  verification:
+    analysisTemplates:
+    - name: vm-health
+    args:
+    - name: stage
+      value: prod
+    # Cut order item 2: list one host if prod drops to a single VM.
+    - name: hosts
+      value: prod-1.deploy-anywhere-vm.internal:8080 prod-2.deploy-anywhere-vm.internal:8080
+    - name: smoke
+      value: "false"
+    - name: appVersion
+      value: ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-rollouts-app", warehouse("app")).Tag }}
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: vm-render
+        as: render
+      - uses: git-push
+        as: pr-push
+        if: ${{ success() && (outputs.render.changed) }}
+        config:
+          path: ./out
+          generateTargetBranch: true
+      - uses: git-open-pr
+        as: open-pr
+        if: ${{ success() && (outputs.render.changed) }}
+        config:
+          repoURL: https://github.com/akuity/sedemo-platform
+          sourceBranch: ${{ outputs['pr-push'].branch }}
+          targetBranch: rendered/deploy-anywhere-vm/prod
+          title: "deploy-anywhere-vm prod: ${{ outputs.render.appVersion }} / ${{ outputs.render.baseTemplate }}"
+          description: |
+            Kargo promotion of Freight `${{ ctx.targetFreight.name }}` to `prod`.
+
+            - app: `${{ outputs.render.appVersion }}`
+            - base template: `${{ outputs.render.baseTemplate }}`
+            - promotion: https://kargo.akpdemoapps.link/project/${{ ctx.project }}/promotion/${{ ctx.promotion }}
+
+            Gated by a Jira CHANGE issue. Once the issue is Approved and this
+            PR is merged, the promotion runs aws-converge.yml for `prod`
+            (one VM at a time) against the merge commit.
+      # Release diff for the change ticket: what prod runs now (previous
+      # deploy pin) against what this promotion brings, for the app source,
+      # the config chart, and the base image's OS packages.
+      - uses: git-clone
+        as: infra-prev
+        if: ${{ success() && (outputs.render.prevInfraCommit != '' && outputs.render.prevInfraCommit != outputs.render.infraCommit) }}
+        config:
+          repoURL: https://github.com/akuity/sedemo-vm-infra
+          checkout:
+          - commit: ${{ outputs.render.prevInfraCommit }}
+            path: ./infra-prev
+      - uses: vm-release-diff
+        as: diff
+        config:
+          repoURL: https://github.com/akuity/sedemo-monorepo
+          prevAppRevision: ${{ outputs.render.prevAppRevision }}
+          appRevision: ${{ outputs.render.appRevision }}
+          prevChartCommit: ${{ outputs.render.prevChartCommit }}
+          chartCommit: ${{ outputs.render.chartCommit }}
+          prevPackages: "${{ outputs.render.prevInfraCommit == outputs.render.infraCommit ? './infra/aws/images/packages.txt' : './infra-prev/aws/images/packages.txt' }}"
+          packages: ./infra/aws/images/packages.txt
+      - uses: jira
+        as: change
+        config:
+          credentials:
+            sharedSecretName: jira-access-secret
+          createIssue:
+            projectKey: CHANGE
+            issueType: Task
+            summary: "deploy-anywhere-vm prod: rollouts-app ${{ outputs.render.appVersion }} on base ${{ outputs.render.baseTemplate }}"
+            labels:
+            - deploy-anywhere-vm
+            adfDescription:
+              type: doc
+              version: 1
+              content:
+                - type: heading
+                  attrs:
+                    level: 3
+                  content:
+                  - type: text
+                    text: "Release to prod"
+                - type: paragraph
+                  content:
+                  - type: text
+                    text: "Rendered config PR (exactly what lands on deploy-anywhere-vm-prod-1, deploy-anywhere-vm-prod-2): "
+                  - type: text
+                    text: "${{ outputs['open-pr']?.pr?.url ?? 'none, render identical to prod' }}"
+                    marks:
+                    - type: link
+                      attrs:
+                        href: "${{ outputs['open-pr']?.pr?.url ?? 'https://github.com/akuity/sedemo-platform/tree/rendered/deploy-anywhere-vm/prod' }}"
+                  - type: text
+                    text: ". Kargo promotion: "
+                  - type: text
+                    text: "${{ ctx.promotion }}"
+                    marks:
+                    - type: link
+                      attrs:
+                        href: "https://kargo.akpdemoapps.link/project/${{ ctx.project }}/promotion/${{ ctx.promotion }}"
+                  - type: text
+                    text: ". Move this issue to Approved to release."
+                - type: heading
+                  attrs:
+                    level: 3
+                  content:
+                  - type: text
+                    text: "Application"
+                - type: paragraph
+                  content:
+                  - type: text
+                    text: "rollouts-app "
+                  - type: text
+                    text: "${{ ((outputs.render.prevAppVersion ?? '') != '' ? outputs.render.prevAppVersion : '(none)') }} -> ${{ outputs.render.appVersion }}"
+                    marks:
+                    - type: code
+                  - type: text
+                    text: " ("
+                  - type: text
+                    text: "source changes"
+                    marks:
+                    - type: link
+                      attrs:
+                        href: "${{ outputs.render.appRevision == '' ? 'https://github.com/akuity/sedemo-monorepo/tree/main/rollouts-app' : (outputs.render.prevAppRevision != '' ? 'https://github.com/akuity/sedemo-monorepo/compare/' + outputs.render.prevAppRevision + '...' + outputs.render.appRevision : 'https://github.com/akuity/sedemo-monorepo/commit/' + outputs.render.appRevision) }}"
+                  - type: text
+                    text: ")"
+                - type: codeBlock
+                  content:
+                  - type: text
+                    text: "${{ outputs.diff.appLog }}"
+                - type: heading
+                  attrs:
+                    level: 3
+                  content:
+                  - type: text
+                    text: "Configuration"
+                - type: paragraph
+                  content:
+                  - type: text
+                    text: "Config chart vm-app/config-chart ("
+                  - type: text
+                    text: "chart changes"
+                    marks:
+                    - type: link
+                      attrs:
+                        href: "${{ outputs.render.prevChartCommit != '' ? 'https://github.com/akuity/sedemo-monorepo/compare/' + outputs.render.prevChartCommit + '...' + outputs.render.chartCommit : 'https://github.com/akuity/sedemo-monorepo/commit/' + outputs.render.chartCommit }}"
+                  - type: text
+                    text: ")"
+                - type: codeBlock
+                  content:
+                  - type: text
+                    text: "${{ outputs.diff.chartLog }}"
+                - type: heading
+                  attrs:
+                    level: 3
+                  content:
+                  - type: text
+                    text: "Base image"
+                - type: paragraph
+                  content:
+                  - type: text
+                    text: "${{ ((outputs.render.prevBaseTemplate ?? '') != '' ? outputs.render.prevBaseTemplate : '(none)') }} -> ${{ outputs.render.baseTemplate }}"
+                    marks:
+                    - type: code
+                  - type: text
+                    text: ", OS packages: "
+                  - type: text
+                    text: "${{ outputs.diff.packagesSummary }}"
+                    marks:
+                    - type: strong
+                  - type: text
+                    text: " ("
+                  - type: text
+                    text: "image build changes"
+                    marks:
+                    - type: link
+                      attrs:
+                        href: "${{ outputs.render.prevInfraCommit != '' ? 'https://github.com/akuity/sedemo-vm-infra/compare/' + outputs.render.prevInfraCommit + '...' + outputs.render.infraCommit : 'https://github.com/akuity/sedemo-vm-infra/commit/' + outputs.render.infraCommit }}"
+                  - type: text
+                    text: ")"
+                - type: codeBlock
+                  content:
+                  - type: text
+                    text: "${{ outputs.diff.packagesDiff }}"
+      - uses: set-metadata
+        config:
+          updates:
+          - kind: Freight
+            name: ${{ ctx.targetFreight.name }}
+            values:
+              jira-issue-key: ${{ outputs.change.key }}
+              pr-url: ${{ outputs['open-pr']?.pr?.url ?? '' }}
+      - uses: jira
+        as: change-approved
+        config:
+          credentials:
+            sharedSecretName: jira-access-secret
+          waitForStatus:
+            issueKey: ${{ outputs.change.key }}
+            expectedStatus: Approved
+      # Audit: who approved the CHANGE issue (human input). searchIssue's
+      # output is the issue itself (outputs.approval.changelog...), and its
+      # changelog names the user who moved it to Approved.
+      - uses: jira
+        as: approval
+        retry:
+          errorThreshold: 3
+        config:
+          credentials:
+            sharedSecretName: jira-access-secret
+          searchIssue:
+            jql: key = ${{ outputs.change.key }}
+            fields:
+            - status
+            expands:
+            - changelog
+      - uses: record-audit-event
+        as: audit-change-approved
+        retry:
+          errorThreshold: 3
+        config:
+          type: change-approved
+          actor: "jira:${{ last(filter(outputs.approval.changelog.histories, any(.items, .field == 'status' && .toString == 'Approved')))?.author?.displayName ?? 'unknown' }}"
+          message: "${{ outputs.change.key }} approved by ${{ last(filter(outputs.approval.changelog.histories, any(.items, .field == 'status' && .toString == 'Approved')))?.author?.displayName ?? 'unknown' }} for ${{ outputs.render.appVersion }} on ${{ outputs.render.baseTemplate }}"
+          data:
+            issue: https://eddiewebb.atlassian.net/browse/${{ outputs.change.key }}
+      - uses: git-wait-for-pr
+        as: merged
+        if: ${{ success() && (outputs.render.changed) }}
+        config:
+          repoURL: https://github.com/akuity/sedemo-platform
+          prNumber: ${{ outputs['open-pr'].pr.id }}
+      # Audit: who merged the SysOps PR (human input). GitHub's public API
+      # reports merged_by; the PR lives in this public repo.
+      - uses: http
+        as: pr-info
+        if: ${{ success() && (outputs.render.changed) }}
+        retry:
+          errorThreshold: 3
+        config:
+          url: https://api.github.com/repos/akuity/sedemo-platform/pulls/${{ outputs['open-pr'].pr.id }}
+          headers:
+          - name: Accept
+            value: application/vnd.github+json
+          successExpression: response.status == 200
+          outputs:
+          - name: mergedBy
+            fromExpression: response.body.merged_by.login
+          - name: url
+            fromExpression: response.body.html_url
+      - uses: record-audit-event
+        as: audit-pr-merged
+        if: ${{ success() && (outputs.render.changed) }}
+        retry:
+          errorThreshold: 3
+        config:
+          type: pr-merged
+          actor: github:${{ outputs['pr-info'].mergedBy }}
+          message: "Rendered config PR #${{ outputs['open-pr'].pr.id }} for ${{ ctx.stage }} merged by ${{ outputs['pr-info'].mergedBy }}"
+          data:
+            pr: ${{ outputs['pr-info'].url }}
+            mergeCommit: ${{ outputs.merged.commit }}
+      - task:
+          name: vm-converge
+        as: converge
+        vars:
+        - name: release
+          value: "${{ outputs.render.appVersion }} on ${{ outputs.render.baseTemplate }}"
+        - name: platformRef
+          value: "${{ outputs.render.changed ? outputs.merged?.commit : outputs.render.commit }}"
+      - uses: jira
+        config:
+          credentials:
+            sharedSecretName: jira-access-secret
+          commentOnIssue:
+            issueKey: ${{ outputs.change.key }}
+            body: "Deployed ${{ outputs.render.appVersion }} on base ${{ outputs.render.baseTemplate }} to deploy-anywhere-vm-prod-1, deploy-anywhere-vm-prod-2 (rolling) and verified. App: ${{ outputs.converge.appLinks }}. Promotion: ${{ ctx.promotion }}."
+---
+# wake: starts the VMs that exist and waits until they are healthy. It never
+# changes what is deployed.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: wake
+  namespace: deploy-anywhere-vm
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin: {kind: Warehouse, name: power}
+    sources: {direct: true}
+  promotionTemplate:
+    spec:
+      steps:
+      - uses: gha-dispatch-workflow   # no retry on this step: a retry could start a second run
+        as: dispatch
+        config:
+          repoURL: https://github.com/akuity/sedemo-vm-infra
+          workflowFile: aws-wake.yml
+          ref: main
+          timeout: 120
+      - uses: gha-wait-for-workflow
+        as: wait
+        retry: {timeout: 120m, errorThreshold: 3}
+        config:
+          repoURL: https://github.com/akuity/sedemo-vm-infra
+          runID: ${{ outputs.dispatch.runID }}
+          expectedConclusion: success
+          pollInterval: 15s
+---
+# sleep: stops every VM without the grace period that protects a running
+# verification (`now`). It is not always immediate: the run still waits for a
+# converge or wake that holds a stage's lock.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: sleep
+  namespace: deploy-anywhere-vm
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin: {kind: Warehouse, name: power}
+    sources: {direct: true}
+  promotionTemplate:
+    spec:
+      steps:
+      - uses: gha-dispatch-workflow   # no retry on this step: a retry could start a second run
+        as: dispatch
+        config:
+          repoURL: https://github.com/akuity/sedemo-vm-infra
+          workflowFile: aws-sleep.yml
+          ref: main
+          inputs:
+            now: "true"   # keep it a string; Kargo sends it to GitHub unchanged
+          timeout: 120
+      - uses: gha-wait-for-workflow
+        as: wait
+        retry: {timeout: 120m, errorThreshold: 3}
+        config:
+          repoURL: https://github.com/akuity/sedemo-vm-infra
+          runID: ${{ outputs.dispatch.runID }}
+          expectedConclusion: success
+          pollInterval: 15s

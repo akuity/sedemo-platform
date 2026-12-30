@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: custodian-policy
+  namespace: custodian
+data:
+  # Uptime counts from the VM's last start. Waking a VM that is already running does
+  # not restart it, so the limit leaves room for a long demo. 0.5 days is 12 hours.
+  policy.yaml: |
+    policies:
+      - name: demo-vm-backstop
+        resource: aws.ec2
+        filters:
+          - "State.Name": running
+          - "tag:demo": deploy-anywhere-vm
+          - type: instance-uptime
+            op: ge
+            days: 0.5
+        actions:
+          - stop
+  run.sh: |
+    #!/bin/sh
+    # Runs the policy, then names the matched instances: Custodian logs only a count.
+    # The arguments (--dryrun) come from the CronJob. Exits with Custodian's status.
+    rc=0
+    custodian run "$@" --region us-west-2 --cache-period 0 -s /tmp/output /policy/policy.yaml || rc=$?
+    /src/.venv/bin/python3 /policy/report.py /tmp/output/demo-vm-backstop/resources.json
+    exit "$rc"
+  report.py: |
+    """Print one MATCHED line per instance in Custodian's resources.json."""
+    import json
+    import sys
+
+    try:
+        with open(sys.argv[1]) as f:
+            instances = json.load(f)
+    except FileNotFoundError:
+        print("MATCHED unknown (no resources.json)")
+        sys.exit(0)
+
+    for instance in instances:
+        tags = {t["Key"]: t["Value"] for t in instance.get("Tags", [])}
+        print("MATCHED", instance["InstanceId"], tags.get("Name") or "-")
+    if not instances:
+        print("MATCHED none")

@@ -1,0 +1,63 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: custodian
+  namespace: custodian
+spec:
+  # Once a day, in case the demo's own hourly sleep (limit 3 hours) fails.
+  schedule: "17 5 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 600
+      backoffLimit: 0
+      template:
+        spec:
+          serviceAccountName: custodian
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            # Numeric, because the image names its user and runAsNonRoot cannot check a name.
+            runAsUser: 1001
+            runAsGroup: 1001
+            fsGroup: 1001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: custodian
+            # cloudcustodian/c7n 0.9.52.0
+            image: cloudcustodian/c7n@sha256:44cb9106961e57363b190be0bb6a07010a08f9e8a192ecc3273c5d58e7fcc131
+            command: ["/bin/sh", "/policy/run.sh"]
+            # Dry run: lists what it would stop and stops nothing. Removing "--dryrun" makes it act.
+            args: ["--dryrun"]
+            env:
+            - name: HOME
+              value: /tmp
+            - name: AWS_DEFAULT_REGION
+              value: us-west-2
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: ["ALL"]
+            resources:
+              requests:
+                cpu: 50m
+                memory: 128Mi
+              limits:
+                memory: 512Mi
+            volumeMounts:
+            - name: policy
+              mountPath: /policy
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          volumes:
+          - name: policy
+            configMap:
+              name: custodian-policy
+          - name: tmp
+            emptyDir: {}

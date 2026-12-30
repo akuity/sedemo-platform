@@ -1,0 +1,62 @@
+# Two release Warehouses, so app/config changes and base-image changes become
+# separate Freight and can be promoted independently. Every Stage from dev to
+# prod requests Freight from both. A third, power, feeds only wake and sleep.
+#
+# app: the existing rollouts-app image (tags like 50-blue; the suffix is the
+# color the app paints) plus the config chart that renders the app's
+# systemd EnvironmentFile. The image is FROM scratch; converge extracts its
+# binary and assets and runs them natively on the VM. The demo promotes
+# already-published tags only.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: app
+  namespace: deploy-anywhere-vm
+spec:
+  interval: 5m0s
+  subscriptions:
+  - image:
+      repoURL: ghcr.io/akuity/sedemo-monorepo-rollouts-app
+      imageSelectionStrategy: NewestBuild
+      allowTagsRegexes:
+      - ^\d+-[a-z]+$
+      discoveryLimit: 10
+  - git:
+      repoURL: https://github.com/akuity/sedemo-monorepo
+      includePaths:
+      - vm-app/config-chart
+---
+# base-image: the Packer-baked AMI, recorded by the bake workflow in
+# aws/images/base.json ({template, ami_id, region, arch, built, packer_commit}).
+# includePaths are base directories, so aws/images matches only this demo's
+# images.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: base-image
+  namespace: deploy-anywhere-vm
+spec:
+  interval: 5m0s
+  subscriptions:
+  - git:
+      repoURL: https://github.com/akuity/sedemo-vm-infra
+      includePaths:
+      - aws/images
+---
+# power: the version of the two workflows that start and stop the demo. Only
+# Stages wake and sleep request it, and the same Freight is promoted each time.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: power
+  namespace: deploy-anywhere-vm
+spec:
+  interval: 5m0s
+  subscriptions:
+  - git:
+      repoURL: https://github.com/akuity/sedemo-vm-infra
+      branch: main
+      discoveryLimit: 1
+      includePaths:
+      - .github/workflows/aws-wake.yml
+      - .github/workflows/aws-sleep.yml

@@ -1,0 +1,333 @@
+#!/usr/bin/env bash
+# Structural checks on the deploy-anywhere-vm Kargo manifests that schema validation
+# misses: step config keys Kargo rejects at run time, and Stage references to
+# vm-render outputs that the task never composes. Requires yq, jq and
+# hcl2json.
+set -uo pipefail
+dir="$(cd "$(dirname "$0")/.." && pwd)"
+pass=0; fail=0
+ok() { echo "ok   - $1"; pass=$((pass + 1)); }
+not_ok() { echo "FAIL - $1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/       /'; fail=$((fail + 1)); }
+
+# record-audit-event accepts only type, message, actor, data.
+bad="$(yq ea '.. | select(has("uses") and .uses == "record-audit-event") | .as + ": " + ([.config | keys | .[] | select(. != "type" and . != "message" and . != "actor" and . != "data")] | join(","))' "$dir"/tasks.yaml "$dir"/stages.yaml | grep -v -e ': $' -e '^---$' || true)"
+if [ -z "$bad" ]; then ok "record-audit-event configs use only type/message/actor/data"; else not_ok "record-audit-event configs use only type/message/actor/data" "$bad"; fi
+
+# Every outputs.render.<key> a Stage uses must be composed by vm-render.
+composed="$(yq 'select(.metadata.name == "vm-render") | .spec.steps[] | select(.uses == "compose-output") | .config | keys | .[]' "$dir"/tasks.yaml | sort -u)"
+used="$(grep -oE 'outputs\.render\??\.[A-Za-z]+' "$dir"/stages.yaml | sed -E 's/.*\.//' | sort -u)"
+missing="$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$composed"))"
+if [ -z "$missing" ]; then ok "every outputs.render.* used by Stages is composed by vm-render"; else not_ok "every outputs.render.* used by Stages is composed by vm-render" "missing: ${missing//$'\n'/ }"; fi
+
+# The rendered branch carries the image's package manifest, so the SysOps PR
+# shows OS package changes for base-image promotions.
+# Capture first: with pipefail, `yq | grep -q` fails when grep exits on an
+# early match and yq gets SIGPIPE writing the remaining copy steps.
+copy_outs="$(yq 'select(.metadata.name == "vm-render") | .spec.steps[] | select(.uses == "copy") | .config.outPath' "$dir"/tasks.yaml)"
+if grep -qx './out/packages.txt' <<<"$copy_outs"; then
+  ok "vm-render copies the base image package manifest to the rendered branch"
+else
+  not_ok "vm-render copies the base image package manifest to the rendered branch"
+fi
+
+# The rendered branch also carries the deploy pin as OpenTofu/Terraform tfvars
+# (what a Spacelift-style stack would read): vm-render copies each stage's
+# template and fills it with hcl-update, before the commit.
+render_steps="$(yq 'select(.metadata.name == "vm-render") | .spec.steps[] | .uses + " " + (.config.outPath // .config.path // "")' "$dir"/tasks.yaml)"
+hcl_line="$(printf '%s\n' "$render_steps" | grep -n -x 'hcl-update ./out/deploy.auto.tfvars' | cut -d: -f1)"
+commit_line="$(printf '%s\n' "$render_steps" | grep -n '^git-commit' | cut -d: -f1)"
+if grep -qx 'copy ./out/deploy.auto.tfvars' <<<"$render_steps" \
+  && [ -n "$hcl_line" ] && [ -n "$commit_line" ] && [ "$hcl_line" -lt "$commit_line" ]; then
+  ok "vm-render copies and fills deploy.auto.tfvars before committing"
+else
+  not_ok "vm-render copies and fills deploy.auto.tfvars before committing"
+fi
+
+# Every key hcl-update sets must already exist in each stage's tfvars
+# template, so the rendered file always has the same shape.
+tf_keys="$(yq 'select(.metadata.name == "vm-render") | .spec.steps[] | select(.uses == "hcl-update") | .config.updates[].key' "$dir"/tasks.yaml | sort -u)"
+missing_tf=""
+for stage_dir in "$dir"/../env/*/; do
+  stage="$(basename "$stage_dir")"
+  f="$stage_dir/deploy.auto.tfvars"
+  if [ ! -f "$f" ]; then missing_tf="$missing_tf $stage:(no file)"; continue; fi
+  for k in $tf_keys; do
+    grep -qE "^${k}[[:space:]]*=" "$f" || missing_tf="$missing_tf $stage:$k"
+  done
+done
+if [ -n "$tf_keys" ] && [ -z "$missing_tf" ]; then ok "every stage tfvars template has every key hcl-update sets"; else not_ok "every stage tfvars template has every key hcl-update sets" "missing:${missing_tf:- (no hcl-update keys)}"; fi
+
+# Every outputs.converge.<key> a Stage uses must be composed by vm-converge.
+composed_c="$(yq 'select(.metadata.name == "vm-converge") | .spec.steps[] | select(.uses == "compose-output") | .config | keys | .[]' "$dir"/tasks.yaml | sort -u)"
+used_c="$(grep -oE 'outputs\.converge\??\.[A-Za-z]+' "$dir"/stages.yaml | sed -E 's/.*\.//' | sort -u)"
+missing_c="$(comm -23 <(printf '%s\n' "$used_c" | sed '/^$/d') <(printf '%s\n' "$composed_c" | sed '/^$/d'))"
+if [ -z "$missing_c" ]; then ok "every outputs.converge.* used by Stages is composed by vm-converge"; else not_ok "every outputs.converge.* used by Stages is composed by vm-converge" "missing: ${missing_c//$'\n'/ }"; fi
+
+# --- deploy-anywhere-vm: what must differ from the demo this was copied from ---
+# Manifests are read as JSON and compared in jq: yq's own == is unreliable for
+# sequences and combined with `and`.
+app="$dir/.."
+script="$app/scripts/new-freight.sh"
+# docs <file, or directory for all of its manifests>
+docs() {
+  if [ -d "$1" ]; then set -- "$1"/*.yaml; fi
+  yq -o=json '.' "$@" | jq -s '.'
+}
+manifests=("$dir"/*.yaml)
+for f in project warehouses tasks stages; do
+  [ -f "$dir/$f.yaml" ] || not_ok "kargo/$f.yaml exists"
+done
+# assert <description> <file or directory> <jq filter over the array of documents>
+assert() {
+  local out
+  if out="$(docs "$2" 2>&1 | jq -e "$3" 2>&1)" && [ "$out" = true ]; then ok "$1"; else not_ok "$1" "$out"; fi
+}
+
+# a. Nothing points at the old demo.
+old="$(grep -rniE 'vm-demo|proxmox|vmid|team-ada|homelab' --exclude-dir=tests "$dir" "$app/env" 2>&1 || true)"
+if [ -d "$app/env" ] && [ -z "$old" ]; then ok "a: no reference to the old demo in kargo/ or env/"; else not_ok "a: no reference to the old demo in kargo/ or env/" "$old"; fi
+
+# b. and p11. The Stages, their namespace and their shard.
+assert "b, p11: Stages are dev, qa, sit, uat, prod, wake, sleep on shard sedemo-primary" "$dir/stages.yaml" '
+  [.[] | select(.kind == "Stage")]
+  | (map(.metadata.name) | sort) == ["dev","prod","qa","sit","sleep","uat","wake"]
+    and all(.[]; .spec.shard == "sedemo-primary" and .metadata.namespace == "deploy-anywhere-vm")'
+
+for stage in dev qa sit uat prod; do
+  # c. A push without a targetBranch must generate one, for a PR.
+  assert "c: $stage pushes and opens PRs only to rendered/deploy-anywhere-vm/$stage" "$dir/stages.yaml" '
+    [.[] | select(.metadata.name == "'"$stage"'") | .spec.promotionTemplate.spec.steps[]
+      | select(.uses == "git-push" or .uses == "git-open-pr")]
+    | ([.[].config | select(has("targetBranch")) | .targetBranch] | unique) == ["rendered/deploy-anywhere-vm/'"$stage"'"]
+      and all(.[]; .config | has("targetBranch") or .generateTargetBranch == true)'
+
+  # f. and m. The verification args.
+  case "$stage" in
+    prod) hosts="prod-1.deploy-anywhere-vm.internal:8080 prod-2.deploy-anywhere-vm.internal:8080" ;;
+    *) hosts="$stage.deploy-anywhere-vm.internal:8080" ;;
+  esac
+  assert "f: $stage verifies hosts $hosts" "$dir/stages.yaml" '
+    [.[] | select(.metadata.name == "'"$stage"'") | .spec.verification.args[] | select(.name == "hosts") | .value] == ["'"$hosts"'"]'
+  assert "m: $stage passes no expectedCount" "$dir/stages.yaml" '
+    [.[] | select(.metadata.name == "'"$stage"'") | .spec.verification.args[].name]
+    | length > 0 and index("expectedCount") == null'
+
+  # g. Every key the promotion sets exists in the stage's templates.
+  for pair in yaml-update:deploy.yaml hcl-update:deploy.auto.tfvars; do
+    step="${pair%%:*}"; name="${pair#*:}"; f="$app/env/$stage/$name"
+    case "$name" in *.tfvars) keys="$(hcl2json "$f" 2>/dev/null | jq -c 'keys')" ;; *) keys="$(yq -o=json '.' "$f" 2>/dev/null | jq -c 'keys')" ;; esac
+    # shellcheck disable=SC2016 # $have is a jq variable
+    HAVE="${keys:-[]}" assert "g: $stage $name has ami_id and every key $step sets" "$dir/tasks.yaml" '
+      (env.HAVE | fromjson) as $have
+      | [.[] | select(.metadata.name == "vm-render") | .spec.steps[] | select(.uses == "'"$step"'") | .config.updates[].key]
+      | if index("ami_id") != null and ($have | index("ami_id")) != null and (. - $have) == [] then true
+        else "missing: \(((. + ["ami_id"]) | unique) - $have), set by the step: \(.)" end'
+  done
+done
+
+# d. What vm-converge dispatches, and how long it waits.
+assert "d: vm-converge dispatches aws-converge.yml with stage and platform_ref, waits 120m, uses no http step" "$dir/tasks.yaml" '
+  .[] | select(.metadata.name == "vm-converge") | .spec
+  | ([.steps[] | select(.uses == "gha-dispatch-workflow") | .config | [.workflowFile, .ref, (.inputs | keys)]]
+      == [["aws-converge.yml", "main", ["platform_ref", "stage"]]])
+    and ([.steps[] | select(.uses == "gha-wait-for-workflow") | .retry.timeout] == ["120m"])
+    and all(.steps[]; .uses != "http")
+    and all(.vars[]; .name | test("vmid") | not)'
+
+# e. includePaths are base directories, so aws/images never matches images.
+assert "e: base-image Warehouse watches aws/images only" "$dir/warehouses.yaml" '
+  [.[] | select(.metadata.name == "base-image") | .spec.subscriptions[].git.includePaths] == [["aws/images"]]'
+
+# g. The AMI is read from the image record and guarded.
+assert "g: vm-render reads ami_id from the image record and refuses Freight without it" "$dir/tasks.yaml" '
+  .[] | select(.metadata.name == "vm-render") | .spec.steps
+  | ([.[] | select(.as == "base") | .config.outputs[] | select(.name == "ami_id") | .fromExpression] == ["ami_id"])
+    and ([.[] | select(.uses == "fail") | .if | contains("task.outputs.base.ami_id")] == [true])'
+
+# h. and l. The Freight script, by text only: it is never run here.
+if grep -qx 'PROJECT="deploy-anywhere-vm"' "$script" 2>/dev/null \
+  && grep -qx 'BAKE_WORKFLOW="aws-bake-base-image.yml"' "$script" \
+  && [[ "$(sed -n '2,/^$/p' "$script")" == *"WARNING: app also creates Freight in vm-demo"* ]]; then
+  ok "h: new-freight.sh targets this project and bake, and warns about shared Freight"
+else
+  not_ok "h: new-freight.sh targets this project and bake, and warns about shared Freight"
+fi
+if [ -f "$script" ] && ! grep -q 'aws-destroy' "$script"; then ok "l: new-freight.sh does not name aws-destroy.yml"; else not_ok "l: new-freight.sh does not name aws-destroy.yml"; fi
+for f in "${manifests[@]}"; do
+  assert "l, p10: ${f##*/} does not name aws-destroy.yml" "$f" 'length > 0 and ([.. | strings | select(contains("aws-destroy"))] == [])'
+done
+
+# j. Every images/ path is under aws/.
+bad=""
+for f in "${manifests[@]}" "$app"/env/*/*; do
+  case "$f" in *.tfvars) json="$(hcl2json "$f" 2>&1)" ;; *) json="$(yq -o=json '.' "$f" 2>&1)" ;; esac
+  hits="$(jq -rs '.. | strings | select(gsub("aws/images/"; "") | contains("images/"))' <<<"$json" 2>&1)" || hits="unreadable: $hits"
+  [ -z "$hits" ] || bad="$bad${f#"$app"/}: $hits"$'\n'
+done
+if [ -z "$bad" ]; then ok "j: every images/ path is under aws/"; else not_ok "j: every images/ path is under aws/" "$bad"; fi
+
+# k. and p4. Only dev and qa promote automatically, each by plain name, so a Stage
+# added later never does.
+assert "k, p4: only dev and qa auto-promote, by plain name" "$dir/project.yaml" '
+  [.[] | select(.kind == "ProjectConfig") | .spec.promotionPolicies[] | select(.autoPromotionEnabled == true)]
+  | (map(.stageSelector.name) | sort) == ["dev","qa"] and all(.[]; (.stageSelector | keys) == ["name"])'
+
+# --- p: Stages wake and sleep start and stop the demo, outside the chain ---
+# shellcheck disable=SC2016 # ${{ }} is a Kargo expression, $n a jq variable
+{
+defs='
+  def stage($n): .[] | select(.kind == "Stage" and .metadata.name == $n);
+  def steps($n): [stage($n) | .spec.promotionTemplate.spec.steps[]];
+  def step($n; $uses): steps($n)[] | select(.uses == $uses);
+'
+assert "p1: Warehouse power watches only the two workflow files on main" "$dir/warehouses.yaml" '
+  [.[] | select(.metadata.name == "power") | .spec | [.interval, .subscriptions]]
+  == [["5m0s", [{git: {
+      repoURL: "https://github.com/akuity/sedemo-vm-infra", branch: "main", discoveryLimit: 1,
+      includePaths: [".github/workflows/aws-wake.yml", ".github/workflows/aws-sleep.yml"]}}]]]'
+assert "p3: no other Stage requests power, and none has wake or sleep upstream" "$dir/stages.yaml" '
+  [.[] | select(.kind == "Stage")]
+  | ([.[] | select(any(.spec.requestedFreight[]; .origin.name == "power")) | .metadata.name] | sort) == ["sleep","wake"]
+    and ([.[].spec.requestedFreight[].sources.stages[]? | select(. == "wake" or . == "sleep")] == [])'
+
+for stage in wake sleep; do
+  assert "p2: $stage requests only Warehouse power, direct" "$dir/stages.yaml" "$defs"'
+    [stage("'"$stage"'") | .spec.requestedFreight]
+    == [[{origin: {kind: "Warehouse", name: "power"}, sources: {direct: true}}]]'
+  assert "p5: $stage has no verification" "$dir/stages.yaml" "$defs"'
+    [stage("'"$stage"'") | .spec | has("verification")] == [false]'
+  assert "p6, p7: $stage only dispatches a workflow and waits for it" "$dir/stages.yaml" "$defs"'
+    [steps("'"$stage"'")[].uses] == ["gha-dispatch-workflow","gha-wait-for-workflow"]'
+  assert "p8: $stage dispatches on main, timeout 120, never retried" "$dir/stages.yaml" "$defs"'
+    [step("'"$stage"'"; "gha-dispatch-workflow") | [.as, .config.repoURL, .config.ref, .config.timeout, has("retry")]]
+    == [["dispatch", "https://github.com/akuity/sedemo-vm-infra", "main", 120, false]]'
+  assert "p9: $stage waits up to 120m for its own run to succeed" "$dir/stages.yaml" "$defs"'
+    [step("'"$stage"'"; "gha-wait-for-workflow") | [.retry, .config]]
+    == [[{timeout: "120m", errorThreshold: 3}, {
+        repoURL: "https://github.com/akuity/sedemo-vm-infra", runID: "${{ outputs.dispatch.runID }}",
+        expectedConclusion: "success", pollInterval: "15s"}]]'
+  assert "p12: $stage cannot deploy: no task, no converge, no ref" "$dir/stages.yaml" "$defs"'
+    [stage("'"$stage"'") | .spec | (any(.. | objects; has("task")))
+      or (tojson | test("aws-converge|vm-converge|platform_ref|platformRef|rendered/"))] == [false]'
+done
+assert "p6: wake dispatches aws-wake.yml with no inputs" "$dir/stages.yaml" "$defs"'
+  [step("wake"; "gha-dispatch-workflow") | .config | [.workflowFile, has("inputs")]] == [["aws-wake.yml", false]]'
+assert "p7: sleep dispatches aws-sleep.yml with now true" "$dir/stages.yaml" "$defs"'
+  [step("sleep"; "gha-dispatch-workflow") | .config | [.workflowFile, .inputs]] == [["aws-sleep.yml", {now: "true"}]]'
+tag="$(yq 'select(.metadata.name == "sleep") | .spec.promotionTemplate.spec.steps[] | select(.uses == "gha-dispatch-workflow") | .config.inputs.now | tag' "$dir/stages.yaml" 2>&1)"
+if [ "$tag" = '!!str' ]; then ok "p7: sleep sends now as a YAML string"; else not_ok "p7: sleep sends now as a YAML string" "tag: $tag"; fi
+
+# p12. Only a promotion deploys, always with an explicit ref.
+assert "p12: only vm-converge dispatches aws-converge.yml, with platform_ref from vars" "$dir" '
+  [.[] | [.kind, .metadata.name] as $owner | .. | objects
+    | select(.uses == "gha-dispatch-workflow" and (.config.workflowFile | tostring | contains("aws-converge")))
+    | [$owner, (.config.inputs // {} | keys), .config.inputs.platform_ref]]
+  == [[["PromotionTask", "vm-converge"], ["platform_ref", "stage"], "${{ vars.platformRef }}"]]'
+assert "p12: every Stage that runs vm-converge passes a platformRef" "$dir/stages.yaml" '
+  [.[] | select(.kind == "Stage") | .metadata.name as $n | .spec.promotionTemplate.spec.steps[]
+    | select(.task.name == "vm-converge")
+    | {stage: $n, refs: [.vars[]? | select(.name == "platformRef") | .value]}]
+  | if length > 0 and all(.[]; .refs | length == 1 and (.[0] | type == "string" and test("\\S"))) then true
+    else . end'
+
+# Kargo skips a step after a failure only when the step has no `if`: any `if`
+# replaces that default. So the step that deploys prod must have none.
+assert "prod: vm-converge has no if, so it never runs after a failed step" "$dir/stages.yaml" "$defs"'
+  [steps("prod")[] | select(.task.name == "vm-converge") | .if] == [null]'
+# The same rule for every step that has an `if`: success() comes first, so a
+# failed step ends the promotion, and outputs that a failed step never set are
+# not read. A skipped step is not a failure, nor is one with continueOnError.
+# IF_EXCEPTIONS lists the steps that must run after a failure, each as
+# {"kind","object","step","reason"}. There are none.
+export IF_EXCEPTIONS='[]'
+defs_if='
+  def ifs: [.[] | select(.kind == "Stage" or .kind == "PromotionTask")
+    | {kind, object: .metadata.name} as $o
+    | (if .kind == "Stage" then .spec.promotionTemplate.spec.steps else .spec.steps end)[]?
+    | select(has("if")) | $o + {step: (.as // .uses), if: (.if | tostring)}];
+  def id: "\(.kind)/\(.object)/\(.step)";
+  def form: "^\\$\\{\\{ success\\(\\) && \\((?<cond>.+)\\) \\}\\}$";
+  def same($want): . as $got | if $got == $want then true
+    else {unexpected: ($got - $want), missing: ($want - $got)} end;
+  def conditions: ("outputs.render.changed") as $changed
+    | [("uat", "prod") as $s | ("pr-push", "open-pr", "merged", "pr-info", "audit-pr-merged")
+        | {id: "Stage/\($s)/\(.)", cond: $changed}]
+      + [{id: "Stage/prod/infra-prev", cond:
+            ("outputs.render.prevInfraCommit != \u0027\u0027 && "
+              + "outputs.render.prevInfraCommit != outputs.render.infraCommit")},
+         {id: "PromotionTask/vm-render/fail", cond:
+            ("(task.outputs.base.template ?? \u0027\u0027) == \u0027\u0027 || "
+              + "(task.outputs.base.ami_id ?? \u0027\u0027) == \u0027\u0027")}]
+    | sort_by(.id);
+'
+assert "s1: every if starts with success() &&, so no step runs after a failure" "$dir" "$defs_if"'
+  (env.IF_EXCEPTIONS | fromjson) as $exceptions
+  | [$exceptions[] | select([.kind, .object, .step, .reason] | all(.[]; type == "string" and test("\\S")) | not)] as $incomplete
+  | [ifs[] | select(.if | test(form) | not) | select(id as $id | any($exceptions[]; id == $id) | not)] as $bad
+  | if $incomplete == [] and $bad == [] then true else {bad: $bad, incomplete: $incomplete} end'
+assert "s2: exactly the twelve known steps have an if" "$dir" "$defs_if"'
+  [ifs[] | id] | sort | same([conditions[].id])'
+assert "s3: the condition after success() is unchanged on each of them" "$dir" "$defs_if"'
+  [ifs[] | {id: id, cond: ((.if | capture(form) | .cond) // .if)}] | sort_by(.id) | same([conditions[]])'
+# With a PR, the ref is its merge commit. render.commit is used only when the
+# render changed nothing and there is no PR: it is then the branch head.
+assert "prod: platformRef is the merge commit of the PR" "$dir/stages.yaml" "$defs"'
+  [steps("prod")[] | select(.as == "merged") | .uses] == ["git-wait-for-pr"]
+  and ([steps("prod")[] | select(.task.name == "vm-converge") | .vars[] | select(.name == "platformRef") | .value]
+    == ["${{ outputs.render.changed ? outputs.merged?.commit : outputs.render.commit }}"])'
+}
+
+# --- r: the README ---
+readme="$app/README.md"
+# flat <file>: the text on one line, so a wrapped sentence still matches.
+flat() { tr -s '[:space:]' ' ' 2>/dev/null <"$1"; }
+# section <heading>: the README lines under "## <heading>", up to the next one.
+section() { awk -v h="## $1" '/^## /{on = ($0 == h); next} on' "$readme" 2>/dev/null; }
+# items <heading>: how many top-level list items the section has.
+items() { section "$1" | grep -cE '^([0-9]+\.|[-*]) ' || true; }
+# has <description> <text> <wanted>...: every wanted string is in the text.
+has() {
+  local desc="$1" text="$2" want lost=""
+  shift 2
+  for want in "$@"; do [[ "$text" == *"$want"* ]] || lost="$lost$want"$'\n'; done
+  if [ -z "$lost" ]; then ok "$desc"; else not_ok "$desc" "missing: $lost"; fi
+}
+# hasnt <description> <file> <unwanted>...: the file exists and has none of them.
+hasnt() {
+  local desc="$1" text bad found=""
+  text="$(flat "$2" | tr '[:upper:]' '[:lower:]')"
+  shift 2
+  for bad in "$@"; do
+    [[ "$text" != *"$(tr '[:upper:]' '[:lower:]' <<<"$bad")"* ]] || found="$found$bad"$'\n'
+  done
+  if [ -n "$text" ] && [ -z "$found" ]; then ok "$desc"; else not_ok "$desc" "found: ${found:-no such file}"; fi
+}
+count() { if [ "$2" = "$3" ]; then ok "$1"; else not_ok "$1" "want $3, got $2"; fi; }
+
+# shellcheck disable=SC2016 # the backticks are Markdown
+{
+readme_text="$(flat "$readme")"
+start_text="$(flat <(section "Start and stop"))"
+limits_text="$(flat <(section "Known limits"))"
+for short in dev qa sit uat prod-1 prod-2; do
+  has "r1: README shows the $short URL" "$readme_text" "https://deploy-anywhere-vm-$short.akpdemoapps.link"
+done
+has 'r2: "Start and stop" says to promote wake first' "$start_text" 'Promote `wake` before every demo'
+count 'r2: "Start and stop" has eight items' "$(items "Start and stop")" 8
+count 'r3: "Known limits" has eight items' "$(items "Known limits")" 8
+count 'r4: "Pre-demo checklist" has three items' "$(items "Pre-demo checklist")" 3
+has 'r4: the first check is wake, 15 minutes ahead' \
+  "$(section "Pre-demo checklist" | awk '/^([0-9]+\.|[-*]) /{n++} n == 1' | tr -s '[:space:]' ' ')" '`wake`' '15 minutes'
+hasnt "r5: README names no cost control that does not exist" "$readme" "budget" "cost allocation"
+has "r5: README gives the time of the backstop" "$readme_text" "05:17 UTC"
+has "r6: README states the assumptions and the shared Freight" "$readme_text" \
+  "deploy-anywhere-vm.internal" "3 hours or more. GitHub can start a scheduled run late" "vm-demo"
+has 'r6: README says when the VMs stop and how to restart the clock' "$start_text" \
+  "3 to 4 hours after its last wake or deploy" 'promote `wake` again: that restarts the clock'
+has 'r7: "Start and stop" says that waking never deploys' "$start_text" "Waking never deploys"
+has 'r7: "Known limits" says that wake recreates nothing' "$limits_text" '`wake` does not recreate anything'
+hasnt "r7: README never says that wake recreates a stage" "$readme" 'wake` recreates' "recreates every stage"
+}
+
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]
