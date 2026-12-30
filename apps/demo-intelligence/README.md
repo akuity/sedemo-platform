@@ -36,6 +36,7 @@ The last two stay **Healthy** in Argo CD, so no incident opens. They show the ag
 ## Pre-demo checklist
 
 - [ ] No incident is open for the scenario you plan to run. While one is open, a new failure is added to it instead of starting a new investigation.
+- [ ] `prod-oom` and `prod-crashloop` are Healthy. Breaking an app that is already broken may not open an incident.
 - [ ] Practice once, then reset.
 
 ## Talk track
@@ -45,7 +46,7 @@ The last two stay **Healthy** in Argo CD, so no incident opens. They show the ag
 1. **Break it.** In Kargo, promote Freight that has been through `staging` to `prod-oom`. This syncs the app from Git, which holds the broken version. The app goes Degraded after about 30 seconds and an incident opens.
 2. **Show the investigation.** Open the incident from Slack or Argo CD. The agent reports the OOMKilled pod and its 128Mi limit.
 3. **Approve the fix.** The agent proposes 178Mi and waits for you. Approve it, and the app becomes Healthy and OutOfSync.
-4. **Close it.** The agent checks again after 60 seconds. If it asks whether to resolve the incident, say yes.
+4. **Close it.** The agent checks again after 60 seconds. If it doesn't resolve the incident by itself, ask it to.
 
 `prod-crashloop` runs the same way, and the fix is the probe port.
 
@@ -80,5 +81,5 @@ They match on app name:
 
 ## Known limitations
 
-- `missing-storageclass` is for diagnosis. Kubernetes doesn't allow changing the storage class of an existing volume claim, so the agent can't patch it.
+- `missing-storageclass` is for diagnosis. Kubernetes doesn't allow changing the storage class of an existing volume claim, so the agent can't patch it. The app stays Degraded, so an incident is always open. To start a new one, resolve the open one.
 - Freight only starts the sync. The scenarios don't deploy the image it contains.

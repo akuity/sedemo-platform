@@ -11,6 +11,9 @@ spec:
   # (fixed or broken) ReplicaSet running next to a rollout that never finishes.
   strategy:
     type: Recreate
+  # Delete old ReplicaSets. Reusing one doesn't restart the progress deadline, so
+  # the app would stay Progressing and no incident would open.
+  revisionHistoryLimit: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: crashloop-demo

@@ -4,6 +4,10 @@ metadata:
   name: demo-intelligence
   namespace: argocd
 spec:
+  # Keep the image tag that Kargo sets on each app.
+  ignoreApplicationDifferences:
+  - jsonPointers:
+    - /spec/source/helm/parameters
   generators:
   - list:
       elements:
