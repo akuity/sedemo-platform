@@ -24,8 +24,6 @@ spec:
       - task:
           name: deploy
         vars:
-        - name: imageTag
-          value: ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-gatekeeper-app").Tag }}
         - name: replicas
           value: "1"
       - uses: http

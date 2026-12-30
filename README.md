@@ -69,9 +69,9 @@ Cluster add-ons installed via ArgoCD, including:
 
 ## Use Cases Demonstrated
 
-### PR Previews and a Build Gate
+### PR Previews to Production
 
-[`apps/demo-ephemeral`](/apps/demo-ephemeral/) gives every pull request labeled `preview` in `akuity/sedemo-monorepo` its own environment, and comments on the PR with the link. After the merge, a gate stage checks that an image exists for that exact commit before it moves through `dev → staging → prod`.
+[`apps/demo-ephemeral`](/apps/demo-ephemeral/) gives every pull request labeled `preview` in `akuity/sedemo-monorepo` its own environment, and comments on the PR with the link. After the merge, the same change goes through `dev → staging → prod`. Both pipelines only promote a commit together with the image built from it.
 
 **URLs:** `demo-ephemeral-pr-{N}.akpdemoapps.link` · `demo-ephemeral-prod.akpdemoapps.link`
 

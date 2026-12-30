@@ -16,7 +16,7 @@ spec:
   - name: name
     value: demo-ephemeral-${{ ctx.stage }}
   - name: imageTag
-    value: ${{ commitFrom("https://github.com/akuity/sedemo-monorepo").ID }}
+    value: ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-gatekeeper-app").Tag }}
   - name: replicas
     value: "0"
   steps:
@@ -69,7 +69,7 @@ spec:
   # Waits until this commit is the one answering.
   - uses: http
     as: smoke-test
-    if: ${{ string(vars.replicas) != '0' }}
+    if: ${{ success() && string(vars.replicas) != '0' }}
     retry:
       timeout: 5m
     config:

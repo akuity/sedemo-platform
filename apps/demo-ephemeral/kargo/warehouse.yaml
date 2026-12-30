@@ -1,16 +1,28 @@
-# No image subscription: it could pair a commit with another commit's image.
-# The gate checks that this commit's own image exists.
+# The same two subscriptions and rule as each PR's Warehouse, but for main.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Warehouse
 metadata:
   name: demo-ephemeral
   namespace: demo-ephemeral
 spec:
+  # Only pair a commit with the image built from it.
+  freightCreationCriteria:
+    expression: |
+      imageFrom('ghcr.io/akuity/sedemo-monorepo-gatekeeper-app').Tag ==
+        commitFrom('https://github.com/akuity/sedemo-monorepo').ID
   subscriptions:
   - git:
       repoURL: https://github.com/akuity/sedemo-monorepo
       branch: main
       commitSelectionStrategy: NewestFromBranch
       discoveryLimit: 5
+      # The paths that make CI publish an image.
       includePaths:
       - gatekeeper-app
+      - .github/workflows/publish-gatekeeper-app.yml
+  - image:
+      repoURL: ghcr.io/akuity/sedemo-monorepo-gatekeeper-app
+      imageSelectionStrategy: NewestBuild
+      discoveryLimit: 5
+      allowTagsRegexes:
+      - ^[0-9a-f]{40}$
