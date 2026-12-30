@@ -11,7 +11,18 @@ metadata:
   name: demo-ephemeral
   namespace: demo-ephemeral
 spec:
+  stageLinks:
+  - title: App UI
+    description: The app running in this stage
+    url: 'https://demo-ephemeral-{{ .stage.metadata.name }}.akpdemoapps.link'
+    if: stage.metadata.name startsWith "pr-" || stage.metadata.name == "prod"
   promotionPolicies:
   - stageSelector:
-      name: "regex:preview.*"
+      name: regex:^pr-\d+$
+    autoPromotionEnabled: true
+  - stageSelector:
+      name: gate
+    autoPromotionEnabled: true
+  - stageSelector:
+      name: dev
     autoPromotionEnabled: true

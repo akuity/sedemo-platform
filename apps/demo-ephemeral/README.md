@@ -1,103 +1,82 @@
-# Demo Ephemeral — PR Preview + Traditional Pipeline
+# demo-ephemeral
 
-> **To trigger a preview environment:** open a pull request against `main` in [akuity/sedemo-monorepo](https://github.com/akuity/sedemo-monorepo) that touches any file under `rollouts-app/`, then add the `preview` label to the PR.
+**Story:** Every PR gets an environment, and only builds that really exist get promoted.
 
-Demonstrates two complementary GitOps delivery patterns in a single Kargo project:
-
-1. **PR Preview pipeline** — every open PR gets an isolated, auto-promoted preview environment with its own Warehouse, Stage, namespace, and PR comment. Tears down automatically on PR close.
-2. **Traditional pipeline** — `dev → staging → prod` promotion driven by `kustomize-set-image` on the main branch, showing the graduation path from a validated PR preview to production.
-
-## Architecture
-
-### PR Preview Pipeline
+## Pipeline
 
 ```
-GitHub PR opened / updated + labeled "preview"
-  → ApplicationSet PR generator (polls every 3 min, instant with ArgoCD webhook; filtered to PRs with "preview" label)
-      → ArgoCD: demo-ephemeral-stage-pr-<N>
-          → deploys stage-template Helm chart to kargo cluster
-              → Warehouse: demo-ephemeral-pr-<N>  (scoped to ^pr-<N>-.+$ only)
-              → Stage:     preview-pr-<N>          (auto-promote)
-                  → git-clone sedemo-platform (for preview-chart)
-                  → helm-template preview-chart → ConfigMap + Deployment (replicas: 0)
-                  → git-push to env-ephemeral/pr-<N> in sedemo-monorepo
-                  → argocd-update + http (posts PR comment)
-      → ArgoCD: demo-ephemeral-pr-<N>
-          → syncs env-ephemeral/pr-<N> branch → demo-ephemeral-pr-<N> namespace
-            (retries until Kargo creates the branch on first promotion)
+PR labeled "preview"
+  → pr-<N>    auto    deploy · smoke test · comment on the PR with the link
 
-GitHub PR closed
-  → ApplicationSet prunes both Applications
-      → Stage + Warehouse deleted from kargo cluster
-      → namespace demo-ephemeral-pr-<N> pruned by ArgoCD
+Merge to main
+  → gate      auto    is there an image for this commit?
+  → dev       auto
+  → staging   manual
+  → prod      manual  deploy · smoke test
 ```
 
-### Traditional Pipeline
+The app is `gatekeeper-app` in [sedemo-monorepo](https://github.com/akuity/sedemo-monorepo/tree/main/gatekeeper-app), a static page that shows the commit it was built from. Previews and prod run one replica. Dev and staging run none, so they have no page to open.
 
+## How it works
+
+- **Previews come from the PR.** Argo CD finds open PRs with the label and creates a Warehouse, a Stage and an app for each one, from `preview-stage/`. When the PR closes, all of it is deleted, including the namespace.
+- **Previews can't mix.** Each Warehouse only follows its own PR's branch and images, and only pairs a commit with the image built from it.
+- **Previews deploy like prod.** Every Stage uses the same `deploy` task in `kargo/tasks.yaml`.
+- **The gate checks the image that ships.** Freight on `main` is just a commit, and the image tag is that commit's SHA. The gate looks the tag up in the registry, and the later stages deploy the same tag.
+
+## Pre-demo checklist
+
+1. In the [Kargo project](https://kargo.akpdemoapps.link/project/demo-ephemeral), check that `prod` is healthy and [its page](https://demo-ephemeral-prod.akpdemoapps.link) opens.
+2. Clone `sedemo-monorepo` and sign in to `gh`.
+3. For the blocked commit, do step 5 ahead of time. The gate takes three minutes to give up.
+
+## Talk track
+
+### 1. Open a PR
+
+In `sedemo-monorepo`, change the color in `gatekeeper-app/index.html`:
+
+```sh
+git switch -c demo/new-color origin/main
+sed -i '' 's/--color: [a-z]*;/--color: seagreen;/' gatekeeper-app/index.html
+git commit -am "Try a new color" && git push -u origin HEAD
+gh pr create --fill --label preview
 ```
-PR merged → CI builds release image (e.g. 42-blue)
-  → Warehouse: demo-ephemeral-release  (allowTagsRegexes: ^\d+-[a-z]+$)
-      → Stage: dev     (manual) → kustomize-set-image → main branch → demo-ephemeral-dev
-          → Stage: staging (manual) → kustomize-set-image → main branch → demo-ephemeral-staging
-              → Stage: prod (manual) → kustomize-set-image → main branch → demo-ephemeral-prod
+
+A `pr-<N>` stage appears in Kargo within about three minutes. Once CI has built the image, click **Refresh** on the `pr-<N>` Warehouse, or wait up to five minutes. Kargo deploys it, waits for the page to answer, and comments on the PR with the link.
+
+### 2. Push again
+
+Pick another color and push. The same preview updates, and the page shows the new commit.
+
+### 3. Merge it
+
+Merge the PR. The preview, its Stage and its namespace disappear. In Kargo, click **Refresh** on the `demo-ephemeral` Warehouse. The gate waits for CI to publish the image, then `dev` promotes by itself.
+
+### 4. Promote to prod
+
+Promote the Freight to `staging`, then `prod`. The [prod page](https://demo-ephemeral-prod.akpdemoapps.link) now has the color and commit from the merge.
+
+### 5. A commit with no image
+
+Merge a change to `gatekeeper-app/` with `[skip ci]` in the merge commit's message, so CI doesn't build it. The Freight reaches the gate and stops there. Nothing is deployed.
+
+Then publish the image, before anything else is merged to `main`:
+
+```sh
+gh workflow run publish-gatekeeper-app.yml -R akuity/sedemo-monorepo
 ```
 
-All three stages require a manual promotion click. No auto-promote on the traditional pipeline.
+When it finishes, rerun the verification on the `gate` stage. It passes, and the Freight moves on to `dev`.
 
-## Why Per-PR Warehouses?
+## Why a gate, and not a rule on the Warehouse?
 
-Each PR gets its own Warehouse scoped to `^pr-<N>-.+$`. A single shared Warehouse would cause `preview-pr-42` to pick up the newest image across all PRs — meaning PR #67's image could auto-promote into PR #42's environment. Per-PR Warehouses make that impossible.
+`freightCreationCriteria` can only accept or reject one pairing: the newest commit with the newest image. That works for previews, where one branch has its own images. On `main`, or with an image repo shared by several services, the newest image often belongs to another commit, and the rule rejects Freight that is fine. The gate asks the registry about one exact tag instead.
 
-## Image Tag Conventions
+## Known limitations
 
-| Pipeline | Tag pattern | Example | Trigger |
-|----------|-------------|---------|---------|
-| PR Preview | `pr-<N>-<color>` | `pr-42-blue` | `pull_request` event; color = PR# % 6 |
-| Traditional | `<build>-<color>` | `42-blue` | push to `main` after merge; color = run# % 6 |
-
-The two patterns are mutually exclusive — `^pr-\d+-.+$` and `^\d+-[a-z]+$` never overlap.
-
-## Key Files
-
-| File | Purpose |
-|------|---------|
-| `stage-template/templates/warehouse.yaml` | Per-PR Warehouse scoped to that PR's image tags |
-| `stage-template/templates/stage.yaml` | Per-PR Stage: renders preview-chart, pushes manifests, posts PR comment |
-| `preview-chart/` | Minimal Helm chart: ConfigMap (`environment`, `image-tag`) + Deployment (`replicas: 0`) |
-| `kargo/tasks-kustomize.yaml` | `deploy-app` PromotionTask using `kustomize-set-image` (traditional pipeline) |
-| `kargo/warehouse-release.yaml` | Release Warehouse — watches `^\d+-[a-z]+$` tagged images |
-| `kargo/stages-traditional.yaml` | `dev`, `staging`, `prod` Stages |
-| `kargo/project.yaml` | Project + auto-promote policy for `regex:preview.*` only |
-| `argocd/application-set.yaml` | Two PR-generator ApplicationSets (app deployments + Stage/Warehouse CRs) |
-| `argocd/traditional-apps.yaml` | List ApplicationSet for `demo-ephemeral-dev/staging/prod` ArgoCD apps |
-| `env/base/` | Base Deployment (`replicas: 0`) + ConfigMap |
-| `env/dev/`, `env/staging/`, `env/prod/` | Kustomize overlays updated by `kustomize-set-image` on promotion |
-
-## Secrets
-
-| Secret | How provisioned | Used by |
-|--------|----------------|---------|
-| `application-set-secret` | Already exists via ESO (`eddies-gh-pat`) | ApplicationSet PR generator — lists open PRs |
-| `github-pr-token` | ESO (`eddies-gh-pat`) via `kargo-sync-secrets.yaml` | Kargo `sharedSecret()` — posts PR comments |
-
-Both backed by `eddies-gh-pat` in AWS Secrets Manager (`kargo-pats`). Token needs `pull_requests: read+write` on `akuity/sedemo-monorepo`.
-
-## Warehouse Refresh
-
-By default Kargo polls for new images on its own schedule. To trigger immediate discovery after CI pushes a PR image, add a `WebhookReceiver` to the `stage-template` alongside the Warehouse and call it from `preview-rollouts-app.yml` after the image push step. Each receiver is scoped to its PR's Warehouse by PR number.
-
-## Storytelling Points
-
-### PR Preview
-- Open two PRs and add the `preview` label to each — two independent `preview-pr-N` stages appear in Kargo UI with separate Warehouses
-- Each PR gets a different color (PR# % 6) — visually proves isolation
-- PR comment appears automatically on each PR with the preview URL
-- Highlight `allowTagsRegexes` scoping in the Warehouse — neither stage can pick up the other's image
-- Close one PR — its Stage, Warehouse, namespace, and ArgoCD apps disappear automatically
-
-### Traditional Pipeline (graduation story)
-- Merge a PR → CI builds a release image (`42-blue`) → `demo-ephemeral-release` Warehouse detects it
-- Click Promote to `dev` in Kargo — `kustomize-set-image` writes the tag into `env/dev/kustomization.yaml` on main
-- ArgoCD syncs `demo-ephemeral-dev` — same image just validated in the preview
-- Click Promote to `staging`, then `prod`
-- Show the git commit history in `sedemo-platform` — every promotion is a real, traceable commit
+- **PRs from forks get no preview.** GitHub doesn't let them push images.
+- **Only PRs that change `gatekeeper-app/` get an image**, so labeling any other PR creates a Stage with nothing to deploy.
+- **A new preview's app shows an error in Argo CD** until its first promotion creates the branch it reads.
+- **`rendered/demo-ephemeral/pr-<N>` branches stay** after a PR closes.
+- **Only promote `staging` and `prod` by hand.** Promoting older Freight to an automatic stage pauses its automatic promotions until you promote the newest one.

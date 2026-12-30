@@ -1,3 +1,16 @@
-# Warehouses for this project are created dynamically per PR by the
-# demo-ephemeral-stages ApplicationSet, which deploys apps/demo-ephemeral/stage-template.
-# Each PR gets its own Warehouse scoped to ^pr-<number>-.+$ to prevent cross-PR freight.
+# No image subscription: it could pair a commit with another commit's image.
+# The gate checks that this commit's own image exists.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Warehouse
+metadata:
+  name: demo-ephemeral
+  namespace: demo-ephemeral
+spec:
+  subscriptions:
+  - git:
+      repoURL: https://github.com/akuity/sedemo-monorepo
+      branch: main
+      commitSelectionStrategy: NewestFromBranch
+      discoveryLimit: 5
+      includePaths:
+      - gatekeeper-app

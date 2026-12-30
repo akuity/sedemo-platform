@@ -69,18 +69,11 @@ Cluster add-ons installed via ArgoCD, including:
 
 ## Use Cases Demonstrated
 
-### PR Preview Environments + Traditional Pipeline
+### PR Previews and a Build Gate
 
-[`apps/demo-ephemeral`](/apps/demo-ephemeral/) demonstrates two complementary delivery patterns in a single Kargo project:
+[`apps/demo-ephemeral`](/apps/demo-ephemeral/) gives every pull request labeled `preview` in `akuity/sedemo-monorepo` its own environment, and comments on the PR with the link. After the merge, a gate stage checks that an image exists for that exact commit before it moves through `dev → staging → prod`.
 
-1. **PR Preview** — every open pull request in `akuity/sedemo-monorepo` labeled `preview` gets an isolated, auto-promoted preview environment with its own Warehouse, Stage, namespace, and PR comment. Environments tear down automatically when the PR closes.
-2. **Traditional pipeline** — `dev → staging → prod` promotion driven by `kustomize-set-image` on the main branch, showing the graduation path from a validated preview to production.
-
-Per-PR Warehouses scope image discovery to `^pr-<N>-.+$` tags, preventing any cross-PR freight bleed. ApplicationSets handle the full lifecycle — creating and pruning Argo CD Applications and Kargo resources as PRs open and close.
-
-> To trigger a preview environment: open a pull request against `main` in [akuity/sedemo-monorepo](https://github.com/akuity/sedemo-monorepo) touching any file under `rollouts-app/`, then add the `preview` label to the PR.
-
-**URLs:** `pr-{N}.ephemeral.akpdemoapps.link`
+**URLs:** `demo-ephemeral-pr-{N}.akpdemoapps.link` · `demo-ephemeral-prod.akpdemoapps.link`
 
 ### Progressive Delivery: Canary, Auto-Rollback and Databases
 

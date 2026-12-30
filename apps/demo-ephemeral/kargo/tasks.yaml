@@ -1,58 +1,78 @@
+# Used by every Stage, so a preview is deployed the same way as prod.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: PromotionTask
 metadata:
-  name: prepare-workdir
+  name: deploy
   namespace: demo-ephemeral
 spec:
   vars:
-  - name: gitRepo
+  - name: appRepo
+    value: https://github.com/akuity/sedemo-monorepo
   - name: outRepo
-  - name: sourceBranch
-    value: main
-  - name: targetBranch
+    value: https://github.com/akuity/sedemo-platform
+  - name: branch
     value: rendered/demo-ephemeral/${{ ctx.stage }}
-  - name: path_src
-    value: ./src
-  - name: path_out
-    value: ./out
+  # Also the namespace, the Argo CD app and the hostname.
+  - name: name
+    value: demo-ephemeral-${{ ctx.stage }}
+  - name: imageTag
+    value: ${{ commitFrom("https://github.com/akuity/sedemo-monorepo").ID }}
+  - name: replicas
+    value: "0"
   steps:
   - uses: git-clone
     config:
-      repoURL: ${{ vars.gitRepo }}
+      repoURL: ${{ vars.appRepo }}
       checkout:
-      - branch: ${{ vars.sourceBranch }}
-        path: ${{ vars.path_src }}
+      - commit: ${{ commitFrom(vars.appRepo).ID }}
+        path: ./src
   - uses: git-clone
     config:
       repoURL: ${{ vars.outRepo }}
       checkout:
-      - branch: ${{ vars.targetBranch }}
+      - branch: ${{ vars.branch }}
         create: true
-        path: ${{ vars.path_out }}
+        path: ./out
   - uses: git-clear
     config:
-      path: ${{ vars.path_out }}
----
-apiVersion: kargo.akuity.io/v1alpha1
-kind: PromotionTask
-metadata:
-  name: push-manifests
-  namespace: demo-ephemeral
-spec:
-  vars:
-  - name: imageRepo
-  - name: targetBranch
-    value: rendered/demo-ephemeral/${{ ctx.stage }}
-  - name: path_out
-    value: ./out
-  steps:
-  - uses: git-commit
-    as: commit
+      path: ./out
+  - uses: helm-template
     config:
-      path: ${{ vars.path_out }}
-      message: "Deploy ${{ imageFrom(vars.imageRepo).Tag }} to ${{ ctx.stage }} [skip ci]"
+      path: ./src/gatekeeper-app/deploy/chart
+      releaseName: gatekeeper-app
+      namespace: ${{ vars.name }}
+      outPath: ./out/manifests.yaml
+      setValues:
+      - key: image.tag
+        value: ${{ quote(vars.imageTag) }}
+        literal: true
+      - key: replicaCount
+        value: ${{ quote(vars.replicas) }}
+  - uses: git-commit
+    config:
+      path: ./out
+      message: "${{ ctx.stage }}: deploy ${{ vars.imageTag }} [skip ci]"
   - uses: git-push
     as: push
     config:
-      path: ${{ vars.path_out }}
-      targetBranch: ${{ vars.targetBranch }}
+      path: ./out
+      targetBranch: ${{ vars.branch }}
+  - uses: argocd-update
+    retry:
+      timeout: 5m
+    config:
+      apps:
+      - name: ${{ vars.name }}
+        sources:
+        - repoURL: ${{ vars.outRepo }}
+          desiredRevision: ${{ task.outputs.push.commit }}
+  # Waits until this commit is the one answering.
+  - uses: http
+    as: smoke-test
+    if: ${{ quote(vars.replicas) != '0' }}
+    retry:
+      timeout: 5m
+    config:
+      url: http://${{ vars.name }}.akpdemoapps.link/version.json
+      pollInterval: 10s
+      successExpression: response.status == 200 && response.body.commit == '${{ commitFrom(vars.appRepo).ID }}'
