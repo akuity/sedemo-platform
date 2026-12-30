@@ -4,8 +4,8 @@ metadata:
   name: custodian-policy
   namespace: custodian
 data:
-  # EC2 resets the launch time on every start, so uptime counts from the last wake.
-  # 0.125 days is 3 hours.
+  # Uptime counts from the VM's last start. Waking a VM that is already running does
+  # not restart it, so the limit leaves room for a long demo. 0.5 days is 12 hours.
   policy.yaml: |
     policies:
       - name: demo-vm-backstop
@@ -15,7 +15,7 @@ data:
           - "tag:demo": deploy-anywhere-vm
           - type: instance-uptime
             op: ge
-            days: 0.125
+            days: 0.5
         actions:
           - stop
   run.sh: |

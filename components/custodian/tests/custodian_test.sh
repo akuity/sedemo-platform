@@ -89,11 +89,11 @@ check 's4 ConfigMap identity and keys' "$cm" \
 for key in policy.yaml run.sh report.py; do
   jq -j --arg k "$key" '.data[$k] // ""' <<<"$cm" >"$tmp/policy/$key"
 done
-check 's4 policy selects only running demo VMs up 3 hours or more, and only stops' \
+check 's4 policy selects only running demo VMs up 12 hours or more, and only stops' \
   "$(json "$tmp/policy/policy.yaml")" \
   '. == {"policies":[{"name":"demo-vm-backstop","resource":"aws.ec2",
      "filters":[{"State.Name":"running"},{"tag:demo":"deploy-anywhere-vm"},
-                {"type":"instance-uptime","op":"ge","days":0.125}],
+                {"type":"instance-uptime","op":"ge","days":0.5}],
      "actions":["stop"]}]}'
 
 # s5 schedule and limits

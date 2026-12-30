@@ -161,8 +161,9 @@ They do not load while the VMs sleep.
    merging does not deploy it: someone must review the diff of the Argo CD
    Application `app-of-components` and sync it by hand. Once synced, the job runs
    daily at 05:17 UTC in dry-run: it only lists the demo VMs that have been running
-   3 hours or more, and stops nothing. With dry-run turned off it stops them. A
-   demo running across that time then loses its VMs, so promote `wake` again.
+   12 hours or more, and stops nothing. With dry-run turned off it stops them.
+   The 12 hours count from the VM's last start: promoting `wake` while it runs does
+   not restart them.
 8. The URLs are public, like the other demos.
 
 ## Assumptions

@@ -4,7 +4,7 @@ metadata:
   name: custodian
   namespace: custodian
 spec:
-  # Once a day. The demo's own sleep runs hourly and stops VMs awake 3 hours or more.
+  # Once a day, in case the demo's own hourly sleep (limit 3 hours) fails.
   schedule: "17 5 * * *"
   timeZone: "Etc/UTC"
   concurrencyPolicy: Forbid

@@ -34,9 +34,9 @@ policy = list(PolicyCollection.from_data(data, config))[0]
 policy.validate()
 
 instances = [
-    instance('forgotten', 'deploy-anywhere-vm', 4),
-    instance('fresh', 'deploy-anywhere-vm', 2),
-    instance('stopped', 'deploy-anywhere-vm', 9, 'stopped'),
+    instance('forgotten', 'deploy-anywhere-vm', 12.1),
+    instance('extended', 'deploy-anywhere-vm', 11.9),
+    instance('stopped', 'deploy-anywhere-vm', 20, 'stopped'),
     instance('eks-node', None, 200),
     instance('other', 'dav-ingress-check', 50),
 ]

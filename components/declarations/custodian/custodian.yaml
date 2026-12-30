@@ -1,5 +1,5 @@
 # Cost backstop for the VM demo: once a day a Cloud Custodian CronJob looks for
-# instances tagged demo=deploy-anywhere-vm that have been up for 3 hours or more.
+# instances tagged demo=deploy-anywhere-vm that have been up for 12 hours or more.
 # It ships in dry-run mode (see args in components/custodian/cronjob.yaml).
 #
 # Only this Application lives under components/declarations: app-of-components
