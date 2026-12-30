@@ -36,6 +36,7 @@ The last two stay **Healthy** in Argo CD, so no incident opens. They show the ag
 ## Pre-demo checklist
 
 - [ ] No incident is open for the scenario you plan to run. While one is open, a new failure is added to it instead of starting a new investigation.
+- [ ] `prod-oom` and `prod-crashloop` are Healthy. Breaking an app that is already broken may not open an incident.
 - [ ] Practice once, then reset.
 
 ## Talk track

@@ -60,11 +60,12 @@ spec:
                 log DEBUG "cache hit key=order:$(( 40000 + i )) ttl_remaining=$(( CACHE_TTL_SECONDS - i % 300 ))s"
                 log INFO "order id=$(( 40000 + i )) validated items=$(( i % 4 + 1 )) total=$(( 20 + (i * 17) % 180 )).$(( i % 100 ))"
 
-                # Payment capture runs every 6th loop. It never gets a response
-                # from the staging host, but the worker degrades gracefully.
                 if [ $(( i % 6 )) -eq 0 ]; then
                   log INFO "capture order id=$(( 40000 + i )) via ${PAYMENTS_API_HOST}:${PAYMENTS_API_PORT}"
-                  log WARN "payment capture deferred order id=$(( 40000 + i )) reason=upstream_timeout after=5000ms attempt=1/1 using=pending_ledger"
+                  case "${PAYMENTS_API_HOST}" in
+                    *.${APP_ENV}.*) log INFO "payment captured order id=$(( 40000 + i ))" ;;
+                    *) log WARN "payment capture deferred order id=$(( 40000 + i )) reason=upstream_timeout after=5000ms attempt=1/1 using=pending_ledger" ;;
+                  esac
                 fi
 
                 log INFO "ack queue=orders-primary processed=$(( i % 5 + 1 ))"
