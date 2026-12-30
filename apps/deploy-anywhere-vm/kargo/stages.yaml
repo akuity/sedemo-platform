@@ -1,5 +1,8 @@
-# Pipeline: dev -> qa and uat, side by side -> prod. prod takes only Freight
-# verified in both.
+# Pipeline: dev -> qa -> prod-approval -> prod-east and prod-west, side by side.
+#
+# prod-approval is one human decision for both prods: a Jira CHANGE issue. It
+# has no VM and deploys nothing. Once it succeeds, prod-east and prod-west
+# promote the same Freight on their own.
 #
 # Stages wake and sleep, at the end of this file, are outside the pipeline:
 # they start and stop the VMs, by hand only, and never deploy.
@@ -8,19 +11,17 @@
 #   - runs on the `sedemo-primary` shard, whose cluster is in the same VPC as
 #     the VMs (verification depends on that);
 #   - requests Freight from both Warehouses (app, base-image);
-#   - renders with PromotionTask vm-render and converges with vm-converge
-#     (tasks.yaml);
+#   - renders with PromotionTask vm-render (tasks.yaml).
+#
+# Every Stage except prod-approval then:
+#   - pushes the render straight to rendered/deploy-anywhere-vm/<stage>;
+#   - converges with PromotionTask vm-converge (tasks.yaml);
 #   - verifies with AnalysisTemplate vm-health (analysis-template.yaml).
 #
-# dev, qa push the render straight to rendered/deploy-anywhere-vm/<stage>.
-# uat, prod open a PR into that branch and wait for a human to merge it;
-# prod also waits on a Jira CHANGE issue reaching Approved.
-#
 # When a re-promotion renders identical files (autoRollback, retries) the
-# commit is a no-op: direct stages push nothing new, PR stages skip the PR,
-# and each of these four Stages still converges the unchanged branch head:
-# dev, qa the commit git-push reports, uat, prod the head vm-render checked
-# out. wake and sleep render and converge nothing.
+# commit is a no-op: nothing new is pushed, and the Stage still converges the
+# unchanged branch head, the commit git-push reports. wake and sleep render and
+# converge nothing.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:
@@ -126,10 +127,14 @@ spec:
         - name: platformRef
           value: ${{ outputs.push.commit }}
 ---
+# prod-approval: the one approval for both prods. It renders, opens a Jira
+# CHANGE issue and waits for Approved. It has no VM, so it has no verification:
+# Kargo marks its Freight verified when the promotion succeeds. The render is
+# only read for the ticket and is never pushed.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:
-  name: uat
+  name: prod-approval
   namespace: deploy-anywhere-vm
   annotations:
     kargo.akuity.io/color: orange
@@ -141,171 +146,27 @@ spec:
       name: app
     sources:
       stages:
-      - dev
+      - qa
   - origin:
       kind: Warehouse
       name: base-image
     sources:
       stages:
-      - dev
-  verification:
-    analysisTemplates:
-    - name: vm-health
-    args:
-    - name: stage
-      value: uat
-    - name: hosts
-      value: uat.deploy-anywhere-vm.internal:8080
-    - name: smoke
-      value: "false"
-    - name: appVersion
-      value: ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-rollouts-app", warehouse("app")).Tag }}
+      - qa
   promotionTemplate:
     spec:
       steps:
+      # Rendered as prod-east, so the "now" side of the ticket is what prod-east
+      # runs. Before the first release its branch does not exist: vm-render
+      # creates it empty, and the ticket says (none).
       - task:
           name: vm-render
         as: render
-      # The PR diff is exactly what will land on the VM: rollouts-demo.env and the
-      # deploy pin (app version, artifact, base template).
-      - uses: git-push
-        as: pr-push
-        if: ${{ success() && (outputs.render.changed) }}
-        config:
-          path: ./out
-          generateTargetBranch: true
-      - uses: git-open-pr
-        as: open-pr
-        if: ${{ success() && (outputs.render.changed) }}
-        config:
-          repoURL: https://github.com/akuity/sedemo-platform
-          sourceBranch: ${{ outputs['pr-push'].branch }}
-          targetBranch: rendered/deploy-anywhere-vm/uat
-          title: "deploy-anywhere-vm uat: ${{ outputs.render.appVersion }} / ${{ outputs.render.baseTemplate }}"
-          description: |
-            Kargo promotion of Freight `${{ ctx.targetFreight.name }}` to `uat`.
-
-            - app: `${{ outputs.render.appVersion }}`
-            - base template: `${{ outputs.render.baseTemplate }}`
-            - promotion: https://kargo.akpdemoapps.link/project/${{ ctx.project }}/promotion/${{ ctx.promotion }}
-
-            Merging this PR lets the promotion continue: it then runs
-            aws-converge.yml for `uat` against the merge commit.
-      - uses: git-wait-for-pr
-        as: merged
-        if: ${{ success() && (outputs.render.changed) }}
-        config:
-          repoURL: https://github.com/akuity/sedemo-platform
-          prNumber: ${{ outputs['open-pr'].pr.id }}
-      # Audit: who merged the SysOps PR (human input). GitHub's public API
-      # reports merged_by; the PR lives in this public repo.
-      - uses: http
-        as: pr-info
-        if: ${{ success() && (outputs.render.changed) }}
-        retry:
-          errorThreshold: 3
-        config:
-          url: https://api.github.com/repos/akuity/sedemo-platform/pulls/${{ outputs['open-pr'].pr.id }}
-          headers:
-          - name: Accept
-            value: application/vnd.github+json
-          successExpression: response.status == 200
-          outputs:
-          - name: mergedBy
-            fromExpression: response.body.merged_by.login
-          - name: url
-            fromExpression: response.body.html_url
-      - uses: record-audit-event
-        as: audit-pr-merged
-        if: ${{ success() && (outputs.render.changed) }}
-        retry:
-          errorThreshold: 3
-        config:
-          type: pr-merged
-          actor: github:${{ outputs['pr-info'].mergedBy }}
-          message: "Rendered config PR #${{ outputs['open-pr'].pr.id }} for ${{ ctx.stage }} merged by ${{ outputs['pr-info'].mergedBy }}"
-          data:
-            pr: ${{ outputs['pr-info'].url }}
-            mergeCommit: ${{ outputs.merged.commit }}
-      - task:
-          name: vm-converge
         vars:
-        - name: release
-          value: "${{ outputs.render.appVersion }} on ${{ outputs.render.baseTemplate }}"
-        - name: platformRef
-          value: "${{ outputs.render.changed ? outputs.merged?.commit : outputs.render.commit }}"
----
-apiVersion: kargo.akuity.io/v1alpha1
-kind: Stage
-metadata:
-  name: prod
-  namespace: deploy-anywhere-vm
-  annotations:
-    kargo.akuity.io/color: red
-spec:
-  shard: sedemo-primary
-  # All: Freight must be verified in qa and in uat. Without it, either is enough.
-  requestedFreight:
-  - origin:
-      kind: Warehouse
-      name: app
-    sources:
-      stages:
-      - qa
-      - uat
-      availabilityStrategy: All
-  - origin:
-      kind: Warehouse
-      name: base-image
-    sources:
-      stages:
-      - qa
-      - uat
-      availabilityStrategy: All
-  verification:
-    analysisTemplates:
-    - name: vm-health
-    args:
-    - name: stage
-      value: prod
-    - name: hosts
-      value: prod.deploy-anywhere-vm.internal:8080
-    - name: smoke
-      value: "false"
-    - name: appVersion
-      value: ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-rollouts-app", warehouse("app")).Tag }}
-  promotionTemplate:
-    spec:
-      steps:
-      - task:
-          name: vm-render
-        as: render
-      - uses: git-push
-        as: pr-push
-        if: ${{ success() && (outputs.render.changed) }}
-        config:
-          path: ./out
-          generateTargetBranch: true
-      - uses: git-open-pr
-        as: open-pr
-        if: ${{ success() && (outputs.render.changed) }}
-        config:
-          repoURL: https://github.com/akuity/sedemo-platform
-          sourceBranch: ${{ outputs['pr-push'].branch }}
-          targetBranch: rendered/deploy-anywhere-vm/prod
-          title: "deploy-anywhere-vm prod: ${{ outputs.render.appVersion }} / ${{ outputs.render.baseTemplate }}"
-          description: |
-            Kargo promotion of Freight `${{ ctx.targetFreight.name }}` to `prod`.
-
-            - app: `${{ outputs.render.appVersion }}`
-            - base template: `${{ outputs.render.baseTemplate }}`
-            - promotion: https://kargo.akpdemoapps.link/project/${{ ctx.project }}/promotion/${{ ctx.promotion }}
-
-            Gated by a Jira CHANGE issue. Once the issue is Approved and this
-            PR is merged, the promotion runs aws-converge.yml for `prod`
-            against the merge commit.
-      # Release diff for the change ticket: what prod runs now (previous
-      # deploy pin) against what this promotion brings, for the app source,
+        - name: stage
+          value: prod-east
+      # Release diff for the change ticket: what prod runs now (the last deploy
+      # pin of prod-east) against what this promotion brings, for the app source,
       # the config chart, and the base image's OS packages.
       - uses: git-clone
         as: infra-prev
@@ -333,7 +194,7 @@ spec:
           createIssue:
             projectKey: CHANGE
             issueType: Task
-            summary: "deploy-anywhere-vm prod: rollouts-app ${{ outputs.render.appVersion }} on base ${{ outputs.render.baseTemplate }}"
+            summary: "deploy-anywhere-vm prod-east and prod-west: rollouts-app ${{ outputs.render.appVersion }} on base ${{ outputs.render.baseTemplate }}"
             labels:
             - deploy-anywhere-vm
             adfDescription:
@@ -345,19 +206,11 @@ spec:
                     level: 3
                   content:
                   - type: text
-                    text: "Release to prod"
+                    text: "Release to prod-east and prod-west"
                 - type: paragraph
                   content:
                   - type: text
-                    text: "Rendered config PR (exactly what lands on deploy-anywhere-vm-prod): "
-                  - type: text
-                    text: "${{ outputs['open-pr']?.pr?.url ?? 'none, render identical to prod' }}"
-                    marks:
-                    - type: link
-                      attrs:
-                        href: "${{ outputs['open-pr']?.pr?.url ?? 'https://github.com/akuity/sedemo-platform/tree/rendered/deploy-anywhere-vm/prod' }}"
-                  - type: text
-                    text: ". Kargo promotion: "
+                    text: "Kargo promotion: "
                   - type: text
                     text: "${{ ctx.promotion }}"
                     marks:
@@ -365,7 +218,7 @@ spec:
                       attrs:
                         href: "https://kargo.akpdemoapps.link/project/${{ ctx.project }}/promotion/${{ ctx.promotion }}"
                   - type: text
-                    text: ". Move this issue to Approved to release."
+                    text: ". Move this issue to Approved to release. prod-east and prod-west then deploy at the same time."
                 - type: heading
                   attrs:
                     level: 3
@@ -455,7 +308,6 @@ spec:
             name: ${{ ctx.targetFreight.name }}
             values:
               jira-issue-key: ${{ outputs.change.key }}
-              pr-url: ${{ outputs['open-pr']?.pr?.url ?? '' }}
       - uses: jira
         as: change-approved
         config:
@@ -490,42 +342,52 @@ spec:
           message: "${{ outputs.change.key }} approved by ${{ last(filter(outputs.approval.changelog.histories, any(.items, .field == 'status' && .toString == 'Approved')))?.author?.displayName ?? 'unknown' }} for ${{ outputs.render.appVersion }} on ${{ outputs.render.baseTemplate }}"
           data:
             issue: https://eddiewebb.atlassian.net/browse/${{ outputs.change.key }}
-      - uses: git-wait-for-pr
-        as: merged
-        if: ${{ success() && (outputs.render.changed) }}
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod-east
+  namespace: deploy-anywhere-vm
+  annotations:
+    kargo.akuity.io/color: red
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: app
+    sources:
+      stages:
+      - prod-approval
+  - origin:
+      kind: Warehouse
+      name: base-image
+    sources:
+      stages:
+      - prod-approval
+  verification:
+    analysisTemplates:
+    - name: vm-health
+    args:
+    - name: stage
+      value: prod-east
+    - name: hosts
+      value: prod-east.deploy-anywhere-vm.internal:8080
+    - name: smoke
+      value: "false"
+    - name: appVersion
+      value: ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-rollouts-app", warehouse("app")).Tag }}
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: vm-render
+        as: render
+      - uses: git-push
+        as: push
         config:
-          repoURL: https://github.com/akuity/sedemo-platform
-          prNumber: ${{ outputs['open-pr'].pr.id }}
-      # Audit: who merged the SysOps PR (human input). GitHub's public API
-      # reports merged_by; the PR lives in this public repo.
-      - uses: http
-        as: pr-info
-        if: ${{ success() && (outputs.render.changed) }}
-        retry:
-          errorThreshold: 3
-        config:
-          url: https://api.github.com/repos/akuity/sedemo-platform/pulls/${{ outputs['open-pr'].pr.id }}
-          headers:
-          - name: Accept
-            value: application/vnd.github+json
-          successExpression: response.status == 200
-          outputs:
-          - name: mergedBy
-            fromExpression: response.body.merged_by.login
-          - name: url
-            fromExpression: response.body.html_url
-      - uses: record-audit-event
-        as: audit-pr-merged
-        if: ${{ success() && (outputs.render.changed) }}
-        retry:
-          errorThreshold: 3
-        config:
-          type: pr-merged
-          actor: github:${{ outputs['pr-info'].mergedBy }}
-          message: "Rendered config PR #${{ outputs['open-pr'].pr.id }} for ${{ ctx.stage }} merged by ${{ outputs['pr-info'].mergedBy }}"
-          data:
-            pr: ${{ outputs['pr-info'].url }}
-            mergeCommit: ${{ outputs.merged.commit }}
+          path: ./out
+          targetBranch: rendered/deploy-anywhere-vm/prod-east
       - task:
           name: vm-converge
         as: converge
@@ -533,14 +395,83 @@ spec:
         - name: release
           value: "${{ outputs.render.appVersion }} on ${{ outputs.render.baseTemplate }}"
         - name: platformRef
-          value: "${{ outputs.render.changed ? outputs.merged?.commit : outputs.render.commit }}"
+          value: ${{ outputs.push.commit }}
+      # The CHANGE issue is on the Freight that prod-approval promoted. Other
+      # Freight has no key: this step is then skipped and the promotion succeeds.
       - uses: jira
+        as: comment
+        if: ${{ success() && ((freightMetadata(ctx.targetFreight.name)?.['jira-issue-key'] ?? '') != '') }}
         config:
           credentials:
             sharedSecretName: jira-access-secret
           commentOnIssue:
-            issueKey: ${{ outputs.change.key }}
-            body: "Deployed ${{ outputs.render.appVersion }} on base ${{ outputs.render.baseTemplate }} to deploy-anywhere-vm-prod and verified. App: ${{ outputs.converge.appLinks }}. Promotion: ${{ ctx.promotion }}."
+            issueKey: ${{ freightMetadata(ctx.targetFreight.name)?.['jira-issue-key'] ?? '' }}
+            body: "Deployed ${{ outputs.render.appVersion }} on base ${{ outputs.render.baseTemplate }} to deploy-anywhere-vm-prod-east and verified. App: ${{ outputs.converge.appLinks }}. Promotion: ${{ ctx.promotion }}."
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod-west
+  namespace: deploy-anywhere-vm
+  annotations:
+    kargo.akuity.io/color: red
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: app
+    sources:
+      stages:
+      - prod-approval
+  - origin:
+      kind: Warehouse
+      name: base-image
+    sources:
+      stages:
+      - prod-approval
+  verification:
+    analysisTemplates:
+    - name: vm-health
+    args:
+    - name: stage
+      value: prod-west
+    - name: hosts
+      value: prod-west.deploy-anywhere-vm.internal:8080
+    - name: smoke
+      value: "false"
+    - name: appVersion
+      value: ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-rollouts-app", warehouse("app")).Tag }}
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: vm-render
+        as: render
+      - uses: git-push
+        as: push
+        config:
+          path: ./out
+          targetBranch: rendered/deploy-anywhere-vm/prod-west
+      - task:
+          name: vm-converge
+        as: converge
+        vars:
+        - name: release
+          value: "${{ outputs.render.appVersion }} on ${{ outputs.render.baseTemplate }}"
+        - name: platformRef
+          value: ${{ outputs.push.commit }}
+      # The CHANGE issue is on the Freight that prod-approval promoted. Other
+      # Freight has no key: this step is then skipped and the promotion succeeds.
+      - uses: jira
+        as: comment
+        if: ${{ success() && ((freightMetadata(ctx.targetFreight.name)?.['jira-issue-key'] ?? '') != '') }}
+        config:
+          credentials:
+            sharedSecretName: jira-access-secret
+          commentOnIssue:
+            issueKey: ${{ freightMetadata(ctx.targetFreight.name)?.['jira-issue-key'] ?? '' }}
+            body: "Deployed ${{ outputs.render.appVersion }} on base ${{ outputs.render.baseTemplate }} to deploy-anywhere-vm-prod-west and verified. App: ${{ outputs.converge.appLinks }}. Promotion: ${{ ctx.promotion }}."
 ---
 # wake: starts the VMs that exist and waits until they are healthy. It never
 # changes what is deployed.

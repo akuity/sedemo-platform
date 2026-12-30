@@ -26,21 +26,21 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: uat
+  name: prod-east
   namespace: deploy-anywhere-vm-ingress
 spec:
   type: ExternalName
-  externalName: uat.deploy-anywhere-vm.internal.
+  externalName: prod-east.deploy-anywhere-vm.internal.
   ports:
   - {name: http, port: 80, targetPort: 8080}
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: prod
+  name: prod-west
   namespace: deploy-anywhere-vm-ingress
 spec:
   type: ExternalName
-  externalName: prod.deploy-anywhere-vm.internal.
+  externalName: prod-west.deploy-anywhere-vm.internal.
   ports:
   - {name: http, port: 80, targetPort: 8080}

@@ -19,7 +19,7 @@ used="$(grep -oE 'outputs\.render\??\.[A-Za-z]+' "$dir"/stages.yaml | sed -E 's/
 missing="$(comm -23 <(printf '%s\n' "$used") <(printf '%s\n' "$composed"))"
 if [ -z "$missing" ]; then ok "every outputs.render.* used by Stages is composed by vm-render"; else not_ok "every outputs.render.* used by Stages is composed by vm-render" "missing: ${missing//$'\n'/ }"; fi
 
-# The rendered branch carries the image's package manifest, so the SysOps PR
+# The rendered branch carries the image's package manifest, so its history
 # shows OS package changes for base-image promotions.
 # Capture first: with pipefail, `yq | grep -q` fails when grep exits on an
 # early match and yq gets SIGPIPE writing the remaining copy steps.
@@ -88,13 +88,13 @@ old="$(grep -rniE 'vm-demo|proxmox|vmid|team-ada|homelab' --exclude-dir=tests "$
 if [ -d "$app/env" ] && [ -z "$old" ]; then ok "a: no reference to the old demo in kargo/ or env/"; else not_ok "a: no reference to the old demo in kargo/ or env/" "$old"; fi
 
 # b. and p11. The Stages, their namespace and their shard.
-assert "b, p11: Stages are dev, qa, uat, prod, wake, sleep on shard sedemo-primary" "$dir/stages.yaml" '
+assert "b, p11: Stages are dev, qa, prod-approval, prod-east, prod-west, wake, sleep on shard sedemo-primary" "$dir/stages.yaml" '
   [.[] | select(.kind == "Stage")]
-  | (map(.metadata.name) | sort) == ["dev","prod","qa","sleep","uat","wake"]
+  | (map(.metadata.name) | sort) == ["dev","prod-approval","prod-east","prod-west","qa","sleep","wake"]
     and all(.[]; .spec.shard == "sedemo-primary" and .metadata.namespace == "deploy-anywhere-vm")'
 
-# t. Where Freight comes from. An unset availabilityStrategy means OneOf, which would
-# let Freight reach prod after only one of qa and uat.
+# t. Where Freight comes from. The prods must take it only from prod-approval: any
+# other source would let them deploy Freight nobody approved.
 sources() {
   assert "t: $1 requests app and base-image from $2" "$dir/stages.yaml" '
     [.[] | select(.metadata.name == "'"$1"'") | .spec.requestedFreight[] | [.origin.name, .sources]] | sort
@@ -102,21 +102,22 @@ sources() {
 }
 sources dev '{"direct":true}'
 sources qa '{"stages":["dev"]}'
-sources uat '{"stages":["dev"]}'
-sources prod '{"stages":["qa","uat"],"availabilityStrategy":"All"}'
+sources prod-approval '{"stages":["qa"]}'
+sources prod-east '{"stages":["prod-approval"]}'
+sources prod-west '{"stages":["prod-approval"]}'
 
 # u. One VM per stage, with the short name of the stage, in every place that names it.
 envs="$(cd "$app/env" && printf '%s ' */)"
-if [ "$envs" = "dev/ prod/ qa/ uat/ " ]; then ok "u: env/ holds dev, prod, qa, uat"; else not_ok "u: env/ holds dev, prod, qa, uat" "$envs"; fi
+if [ "$envs" = "dev/ prod-east/ prod-west/ qa/ " ]; then ok "u: env/ holds dev, prod-east, prod-west, qa"; else not_ok "u: env/ holds dev, prod-east, prod-west, qa" "$envs"; fi
 # shellcheck disable=SC2016 # $s is a jq variable
 assert "u: the ingress sends one host per stage to its Service, all under TLS" "$app/ingress/ingress.yaml" '
-  ["dev","prod","qa","uat"] as $s | .[0].spec
+  ["dev","prod-east","prod-west","qa"] as $s | .[0].spec
   | ([.rules[] | [.host, (.http.paths[] | .path, .backend.service.name, .backend.service.port.number)]] | sort)
       == [$s[] | ["deploy-anywhere-vm-\(.).akpdemoapps.link", "/", ., 80]]
     and ([.tls[].hosts[]] | sort) == [$s[] | "deploy-anywhere-vm-\(.).akpdemoapps.link"]'
 assert "u: one ExternalName Service per stage points at its private name" "$app/ingress/services.yaml" '
   ([.[] | [.metadata.name, .spec.type, .spec.externalName, .spec.ports[].targetPort]] | sort)
-  == [("dev","prod","qa","uat") | [., "ExternalName", "\(.).deploy-anywhere-vm.internal.", 8080]]'
+  == [("dev","prod-east","prod-west","qa") | [., "ExternalName", "\(.).deploy-anywhere-vm.internal.", 8080]]'
 # shellcheck disable=SC2016 # ${{ }} is a Kargo expression
 assert "u: appLinks is the URL of the stage, with no special case" "$dir/tasks.yaml" '
   [.[] | select(.metadata.name == "vm-converge") | .spec.steps[] | select(.as == "links") | .config.appLinks]
@@ -126,13 +127,15 @@ assert "u: appLinks is the URL of the stage, with no special case" "$dir/tasks.y
 assert "v: no set-freight-alias step and no expressionFilter" "$dir" '
   [.. | objects | select(.uses == "set-freight-alias" or has("expressionFilter"))] == []'
 
-for stage in dev qa uat prod; do
-  # c. A push without a targetBranch must generate one, for a PR.
-  assert "c: $stage pushes and opens PRs only to rendered/deploy-anywhere-vm/$stage" "$dir/stages.yaml" '
+# c. No step opens a pull request, or waits for one.
+assert "c: no Stage or task uses a pull request" "$dir" '
+  [.. | objects | select((.uses // "" | test("-pr$|^http$")) or has("generateTargetBranch"))] == []'
+
+for stage in dev qa prod-east prod-west; do
+  assert "c: $stage pushes only to rendered/deploy-anywhere-vm/$stage" "$dir/stages.yaml" '
     [.[] | select(.metadata.name == "'"$stage"'") | .spec.promotionTemplate.spec.steps[]
-      | select(.uses == "git-push" or .uses == "git-open-pr")]
-    | ([.[].config | select(has("targetBranch")) | .targetBranch] | unique) == ["rendered/deploy-anywhere-vm/'"$stage"'"]
-      and all(.[]; .config | has("targetBranch") or .generateTargetBranch == true)'
+      | select(.uses == "git-push") | .config]
+    == [{path: "./out", targetBranch: "rendered/deploy-anywhere-vm/'"$stage"'"}]'
 
   # f. and m. The verification args.
   hosts="$stage.deploy-anywhere-vm.internal:8080"
@@ -203,11 +206,13 @@ for f in "${manifests[@]}" "$app"/env/*/*; do
 done
 if [ -z "$bad" ]; then ok "j: every images/ path is under aws/"; else not_ok "j: every images/ path is under aws/" "$bad"; fi
 
-# k. and p4. Only dev and qa promote automatically, each by plain name, so a Stage
-# added later never does.
-assert "k, p4: only dev and qa auto-promote, by plain name" "$dir/project.yaml" '
-  [.[] | select(.kind == "ProjectConfig") | .spec.promotionPolicies[] | select(.autoPromotionEnabled == true)]
-  | (map(.stageSelector.name) | sort) == ["dev","qa"] and all(.[]; (.stageSelector | keys) == ["name"])'
+# k. and p4. The exact policies, each by plain name, so a Stage added later never
+# promotes on its own. prod-approval has none: it is the manual gate. Only dev rolls
+# back on its own.
+assert "k, p4: dev, qa, prod-east, prod-west auto-promote, prod-approval has no policy, only dev rolls back" "$dir/project.yaml" '
+  [.[] | select(.kind == "ProjectConfig") | .spec.promotionPolicies[]] | sort_by(.stageSelector.name)
+  == [{stageSelector: {name: "dev"}, autoPromotionEnabled: true, autoRollback: {}},
+      ({stageSelector: {name: ("prod-east", "prod-west", "qa")}, autoPromotionEnabled: true})]'
 
 # --- p: Stages wake and sleep start and stop the demo, outside the chain ---
 # shellcheck disable=SC2016 # ${{ }} is a Kargo expression, $n a jq variable
@@ -267,10 +272,77 @@ assert "p12: every Stage that runs vm-converge passes a platformRef" "$dir/stage
   | if length > 0 and all(.[]; .refs | length == 1 and (.[0] | type == "string" and test("\\S"))) then true
     else . end'
 
+# --- w: one approval, then both prods ---
+assert "w1: prod-approval has no verification, so a successful promotion is the approval" "$dir/stages.yaml" "$defs"'
+  [stage("prod-approval") | .spec | has("verification")] == [false]'
+# An exact list, so a step that pushes, deploys or runs a workflow cannot slip in.
+assert "w2: prod-approval only renders, compares, asks, waits and records" "$dir/stages.yaml" "$defs"'
+  [steps("prod-approval")[] | [(.uses // .task.name), .as]]
+  == [["vm-render","render"], ["git-clone","infra-prev"], ["vm-release-diff","diff"], ["jira","change"],
+      ["set-metadata",null], ["jira","change-approved"], ["jira","approval"],
+      ["record-audit-event","audit-change-approved"]]'
+assert "w3: prod-approval renders as prod-east, to read what prod runs now" "$dir/stages.yaml" "$defs"'
+  [steps("prod-approval")[] | select(.as == "render") | .vars] == [[{name: "stage", value: "prod-east"}]]'
+assert "w3: the audit of a request names the promoted Stage, not the rendered one" "$dir/tasks.yaml" '
+  [.[] | select(.metadata.name == "vm-render") | .spec.steps[] | select(.as == "audit-requested") | .config
+    | [.data.stage, (.message | endswith(" to ${{ ctx.stage }}"))]] == [["${{ ctx.stage }}", true]]'
+assert "w4: the issue key is the only metadata, on the promoted Freight" "$dir/stages.yaml" "$defs"'
+  [steps("prod-approval")[] | select(.uses == "set-metadata") | .config.updates]
+  == [[{kind: "Freight", name: "${{ ctx.targetFreight.name }}", values: {"jira-issue-key": "${{ outputs.change.key }}"}}]]'
+assert "w4: prod-approval waits for that issue to be Approved" "$dir/stages.yaml" "$defs"'
+  [steps("prod-approval")[] | select(.as == "change-approved") | .config.waitForStatus]
+  == [{issueKey: "${{ outputs.change.key }}", expectedStatus: "Approved"}]'
+# The text of the issue, link targets included, in reading order.
+assert "w5: the issue names both prods and compares the app, the config chart and the base image" "$dir/stages.yaml" "$defs"'
+  def r: "outputs.render."; def d: "outputs.diff."; def gh: "https://github.com/akuity/";
+  def ex: "${{ \(.) }}"; def q: "\u0027\(.)\u0027";
+  def was($k): "((\(r)\($k) ?? \u0027\u0027) != \u0027\u0027 ? \(r)\($k) : \("(none)" | q))" | ex;
+  def since($repo; $prev; $new):
+    "\(r)\($prev) != \u0027\u0027 ? \(gh + $repo + "/compare/" | q) + \(r)\($prev) + \("..." | q) + \(r)\($new) : \(gh + $repo + "/commit/" | q) + \(r)\($new)";
+  def appver: r + "appVersion" | ex; def base: r + "baseTemplate" | ex;
+  [steps("prod-approval")[] | select(.as == "change") | .config.createIssue] | .[0]
+  | . as $issue | [.adfDescription | .. | objects | select(has("text")) | .text, (.marks[]? | select(.type == "link") | .attrs.href)] as $got
+  | [ "Release to prod-east and prod-west",
+      "Kargo promotion: ", ("ctx.promotion" | ex),
+      "https://kargo.akpdemoapps.link/project/${{ ctx.project }}/promotion/${{ ctx.promotion }}",
+      ". Move this issue to Approved to release. prod-east and prod-west then deploy at the same time.",
+      "Application", "rollouts-app ", "\(was("prevAppVersion")) -> \(appver)", " (", "source changes",
+      ("\(r)appRevision == \u0027\u0027 ? \(gh + "sedemo-monorepo/tree/main/rollouts-app" | q) : (\(since("sedemo-monorepo"; "prevAppRevision"; "appRevision")))" | ex),
+      ")", (d + "appLog" | ex),
+      "Configuration", "Config chart vm-app/config-chart (", "chart changes",
+      (since("sedemo-monorepo"; "prevChartCommit"; "chartCommit") | ex), ")", (d + "chartLog" | ex),
+      "Base image", "\(was("prevBaseTemplate")) -> \(base)", ", OS packages: ", (d + "packagesSummary" | ex), " (",
+      "image build changes", (since("sedemo-vm-infra"; "prevInfraCommit"; "infraCommit") | ex), ")", (d + "packagesDiff" | ex)
+    ] as $want
+  | if $got == $want and $issue.projectKey == "CHANGE"
+      and $issue.summary == "deploy-anywhere-vm prod-east and prod-west: rollouts-app \(appver) on base \(base)"
+    then true else {summary: $issue.summary, unexpected: ($got - $want), missing: ($want - $got)} end'
+for stage in prod-east prod-west; do
+  # Everything but the names and the comment step is what qa already proved.
+  assert "w6: $stage is qa with its own names, plus one Jira comment" "$dir/stages.yaml" "$defs"'
+    ([stage("qa") | .spec | del(.requestedFreight)] | .[0]
+      | (.verification.args[] | select(.name == "smoke") | .value) = "false"
+      | (.promotionTemplate.spec.steps[] | select(.task.name == "vm-converge")) |= . + {as: "converge"}
+      | tojson | gsub("\"qa\""; "\"'"$stage"'\"") | gsub("\"qa\\.deploy"; "\"'"$stage"'.deploy")
+      | gsub("vm/qa\""; "vm/'"$stage"'\"") | fromjson) as $want
+    | [stage("'"$stage"'") | .spec | del(.requestedFreight)] | .[0]
+    | (.promotionTemplate.spec.steps | [.[-1] | .uses, .as]) == ["jira", "comment"]
+      and (.promotionTemplate.spec.steps |= .[:-1]) == $want'
+  # Freight that never had an issue has no key. The step must then be skipped, and
+  # must not read a key from metadata that is not there.
+  assert "w7: $stage comments on the issue of its Freight, and only when there is one" "$dir/stages.yaml" "$defs"'
+    "freightMetadata(ctx.targetFreight.name)?.[\u0027jira-issue-key\u0027] ?? \u0027\u0027" as $key
+    | [steps("'"$stage"'")[] | select(.as == "comment") | [.if, .config.commentOnIssue]]
+    == [["${{ success() && ((\($key)) != \u0027\u0027) }}", {issueKey: "${{ \($key) }}",
+         body: ("Deployed ${{ outputs.render.appVersion }} on base ${{ outputs.render.baseTemplate }} to deploy-anywhere-vm-'"$stage"' and verified."
+           + " App: ${{ outputs.converge.appLinks }}. Promotion: ${{ ctx.promotion }}.")}]]'
+done
+
 # Kargo skips a step after a failure only when the step has no `if`: any `if`
-# replaces that default. So the step that deploys prod must have none.
-assert "prod: vm-converge has no if, so it never runs after a failed step" "$dir/stages.yaml" "$defs"'
-  [steps("prod")[] | select(.task.name == "vm-converge") | .if] == [null]'
+# replaces that default. So the step that deploys must have none.
+assert "w8: no vm-converge step has an if, so it never runs after a failed step" "$dir/stages.yaml" '
+  [.[] | .metadata.name as $n | .spec.promotionTemplate.spec.steps[] | select(.task.name == "vm-converge") | [$n, .if]] | sort
+  == [["dev",null],["prod-east",null],["prod-west",null],["qa",null]]'
 # The same rule for every step that has an `if`: success() comes first, so a
 # failed step ends the promotion, and outputs that a failed step never set are
 # not read. A skipped step is not a failure, nor is one with continueOnError.
@@ -286,10 +358,10 @@ defs_if='
   def form: "^\\$\\{\\{ success\\(\\) && \\((?<cond>.+)\\) \\}\\}$";
   def same($want): . as $got | if $got == $want then true
     else {unexpected: ($got - $want), missing: ($want - $got)} end;
-  def conditions: ("outputs.render.changed") as $changed
-    | [("uat", "prod") as $s | ("pr-push", "open-pr", "merged", "pr-info", "audit-pr-merged")
-        | {id: "Stage/\($s)/\(.)", cond: $changed}]
-      + [{id: "Stage/prod/infra-prev", cond:
+  def conditions:
+      [("prod-east", "prod-west") | {id: "Stage/\(.)/comment", cond:
+            ("(freightMetadata(ctx.targetFreight.name)?.[\u0027jira-issue-key\u0027] ?? \u0027\u0027) != \u0027\u0027")}]
+      + [{id: "Stage/prod-approval/infra-prev", cond:
             ("outputs.render.prevInfraCommit != \u0027\u0027 && "
               + "outputs.render.prevInfraCommit != outputs.render.infraCommit")},
          {id: "PromotionTask/vm-render/fail", cond:
@@ -302,16 +374,10 @@ assert "s1: every if starts with success() &&, so no step runs after a failure" 
   | [$exceptions[] | select([.kind, .object, .step, .reason] | all(.[]; type == "string" and test("\\S")) | not)] as $incomplete
   | [ifs[] | select(.if | test(form) | not) | select(id as $id | any($exceptions[]; id == $id) | not)] as $bad
   | if $incomplete == [] and $bad == [] then true else {bad: $bad, incomplete: $incomplete} end'
-assert "s2: exactly the twelve known steps have an if" "$dir" "$defs_if"'
+assert "s2: exactly the four known steps have an if" "$dir" "$defs_if"'
   [ifs[] | id] | sort | same([conditions[].id])'
 assert "s3: the condition after success() is unchanged on each of them" "$dir" "$defs_if"'
   [ifs[] | {id: id, cond: ((.if | capture(form) | .cond) // .if)}] | sort_by(.id) | same([conditions[]])'
-# With a PR, the ref is its merge commit. render.commit is used only when the
-# render changed nothing and there is no PR: it is then the branch head.
-assert "prod: platformRef is the merge commit of the PR" "$dir/stages.yaml" "$defs"'
-  [steps("prod")[] | select(.as == "merged") | .uses] == ["git-wait-for-pr"]
-  and ([steps("prod")[] | select(.task.name == "vm-converge") | .vars[] | select(.name == "platformRef") | .value]
-    == ["${{ outputs.render.changed ? outputs.merged?.commit : outputs.render.commit }}"])'
 }
 
 # --- r: the README ---
@@ -346,7 +412,7 @@ count() { if [ "$2" = "$3" ]; then ok "$1"; else not_ok "$1" "want $3, got $2"; 
 readme_text="$(flat "$readme")"
 start_text="$(flat <(section "Start and stop"))"
 limits_text="$(flat <(section "Known limits"))"
-for short in dev qa uat prod; do
+for short in dev qa prod-east prod-west; do
   has "r1: README shows the $short URL" "$readme_text" "https://deploy-anywhere-vm-$short.akpdemoapps.link"
 done
 has 'r2: "Start and stop" says to promote wake first' "$start_text" 'Promote `wake` before every demo'
@@ -364,8 +430,15 @@ has 'r6: README says when the VMs stop and how to restart the clock' "$start_tex
 has 'r7: "Start and stop" says that waking never deploys' "$start_text" "Waking never deploys"
 has 'r7: "Known limits" says that wake recreates nothing' "$limits_text" '`wake` does not recreate anything'
 has "r8: README gives the yearly cost" "$readme_text" 'about $47 to $52 a year'
-hasnt "r8: README claims no rolling replacement" "$readme" "one at a time"
-has "r8: README says prod is down while its VM is replaced" "$readme_text" "prod is briefly down"
+hasnt "r8: README claims no rolling replacement" "$readme" "one at a time" "keeps serving"
+has "r8: README says both prods can be down while their VMs are replaced" "$readme_text" "both can be briefly down"
+has "r9: README says where both prods run" "$readme_text" \
+  "Both prod VMs run in us-west-2: east and west are names in the demo, not AWS regions"
+hasnt "r9: README has no PR step" "$readme" "open the pr" "merge the pr"
+count "r9: README does not name the removed stage uat" "$(grep -ciw uat "$readme")" 0
+has 'r9: "Known limits" covers the first release, failures and rollbacks' "$limits_text" \
+  "only that second promotion opens an issue" "are approved separately" "A failed prod promotion is not retried" \
+  "from the last render of prod-east only" "Promote the older Freight to each prod by hand" "Resume auto-promotion"
 has "r8: README shows how to name Freight" "$readme_text" '`<n>-<color>`' '`bad-<n>-<color>`' \
   "kargo update freight --project deploy-anywhere-vm --old-alias <current> --new-alias 2-blue"
 hasnt "r7: README never says that wake recreates a stage" "$readme" 'wake` recreates' "recreates every stage"

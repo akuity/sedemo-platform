@@ -2,16 +2,18 @@
 
 Kargo governing deployments to plain EC2 virtual machines, with the same
 Freight, gates and audit trail it uses for Kubernetes. It tells the
-[vm-demo](../vm-demo/README.md) story on AWS, and adds one thing: the VMs
-sleep, and you start and stop them from Kargo.
+[vm-demo](../vm-demo/README.md) story on AWS, and adds two things: one approval
+releases to two production VMs at the same time, and the VMs sleep, so you start and
+stop them from Kargo.
 
-**Status:** dev and qa run live. uat and prod have not been deployed yet, and this
-page gives no measured times.
+**Status:** dev and qa run live. prod-approval, prod-east and prod-west have not
+been deployed yet, and this page gives no measured times. Do the first prod release
+before a demo: it needs extra steps ([Known limits](#known-limits), item 1).
 
 ## The story
 
-Kargo does not replace the VM tooling a team already has. For each stage it
-renders the exact config, commits it to branch
+Kargo does not replace the VM tooling a team already has. For each stage with a VM
+it renders the exact config, commits it to branch
 `rendered/deploy-anywhere-vm/<stage>` and dispatches a GitHub Actions workflow
 in `sedemo-vm-infra`. The workflow runs OpenTofu (VM lifecycle) and Ansible (app
 deploy).
@@ -42,22 +44,25 @@ apps/deploy-anywhere-vm/scripts/new-freight.sh app
 ```
 
 - dev and qa promote on their own. Say: "Same Freight, same checks, no cluster."
-- Once dev is verified, promote the same Freight to uat. Do not wait for qa: its
-  checks run at the same time. Open the PR that Kargo made for uat. Say: "The
-  diff is exactly what lands on the VM." Merge it.
-- prod opens only for Freight that is verified in both qa and uat. Say: "One green
-  stage is not enough."
-- Promote to prod. Kargo opens a PR and a Jira CHANGE issue that compares what
-  prod runs now with what is coming. Move the issue to Approved and merge the PR.
-- Kargo deploys the prod VM and comments the result on the issue.
+- Once qa is verified, promote the same Freight to prod-approval. It has no VM and
+  deploys nothing: it asks for permission. Kargo opens one Jira CHANGE issue that
+  compares what prod runs now with what is coming. Say: "One ticket, and it covers
+  both production targets."
+- Move the issue to Approved. Kargo sees it at its next check, which can take five
+  minutes.
+- prod-east and prod-west then promote on their own and deploy at the same time.
+  Say: "One approval, two production releases, and no second click."
+- Each prod comments on the issue once it has deployed. A failed deploy adds no
+  comment.
 - The script bumps the config chart and does not publish an image. The page
   changes color only when the Freight carries a tag the stage does not run yet.
 
 Kargo waits only for the status Approved, and by default checks every five
 minutes. After a rejection the promotion keeps showing Running and nothing is
-deployed: abort it in Kargo by hand, and close its PR. When an earlier step really
-fails, for example because the call to Jira errors out, the PR steps in uat and
-prod do not run.
+deployed: abort it in Kargo by hand. prod-approval still holds the rejected Freight.
+If you then approve Freight of the other kind (`app` or `base-image`), that release
+includes the rejected Freight too, and its issue lists it. To leave it out, first
+promote an older Freight of the same kind to prod-approval, and approve that.
 
 **2. A bad build fails in dev and rolls back.**
 
@@ -69,23 +74,24 @@ apps/deploy-anywhere-vm/scripts/new-freight.sh app --latency 0    # restore it
 - dev promotes the bad Freight and deploys it. Verification fails, because every
   `/color` request takes longer than its 2-second limit.
 - Kargo promotes the last verified Freight again, with no human actor. qa never
-  gets the bad one, and uat is not offered it. Say: "Nobody was paged,
-  and nobody clicked."
+  gets the bad one, so no prod can either. Say: "Nobody was paged, and nobody
+  clicked."
 - Restore only after dev is verified again. Newer Freight that arrives earlier
   can replace the bad one before the rollback shows.
 - Promote the fix to dev by hand. qa then follows on its own.
 
-**3. A new base image replaces the prod VM.**
+**3. A new base image replaces both prod VMs.**
 
 ```bash
 apps/deploy-anywhere-vm/scripts/new-freight.sh base
 ```
 
 - This bakes an AMI with Packer. Start it well before you need it.
-- The new AMI becomes its own Freight and takes the same path. The uat and prod
-  PRs show the OS package changes.
-- prod has one VM, and a new base image replaces it, so prod is briefly down.
-  Say: "OS patching is just another promotion."
+- The new AMI becomes its own Freight and takes the same path, with its own approval.
+  The CHANGE issue shows the OS package changes.
+- Each prod has one VM, and a new base image replaces it. Both prods do this at the
+  same time, so both can be briefly down. Say: "OS patching is just another
+  promotion."
 
 ## Pipeline
 
@@ -94,11 +100,11 @@ Warehouse app         rollouts-app image + config chart (sedemo-monorepo)
 Warehouse base-image  AMI record aws/images (sedemo-vm-infra)
         |
         v
-             +----> qa    auto ---------+
-  dev -------+                          +----> prod   manual
-  auto       +----> uat   manual, PR ---+      Jira approval + PR
-  rollback                                     needs Freight verified
-                                               in qa and in uat
+                                               +----> prod-east   auto
+  dev -------> qa -------> prod-approval ------+
+  auto,        auto        manual,             +----> prod-west   auto
+  rollback                 one Jira approval,
+                           no VM
 
 Warehouse power       the wake and sleep workflow files (sedemo-vm-infra)
         |
@@ -106,10 +112,10 @@ Warehouse power       the wake and sleep workflow files (sedemo-vm-infra)
         +----> sleep   manual, stops the VMs
 ```
 
-`wake` and `sleep` connect to nothing in the pipeline. Every pipeline stage has
-one VM and is verified after its deploy: `/env` must report the promoted tag and
-the stage, and at most 20% of 20 `/color` requests may fail. qa also checks that
-`/` serves the page.
+`wake` and `sleep` connect to nothing in the pipeline. Every pipeline stage except
+prod-approval has one VM and is verified after its deploy: `/env` must report the
+promoted tag and the stage, and at most 20% of 20 `/color` requests may fail. qa
+also checks that `/` serves the page.
 
 ## URLs
 
@@ -117,19 +123,20 @@ the stage, and at most 20% of 20 `/color` requests may fail. qa also checks that
 |---|---|
 | dev | <https://deploy-anywhere-vm-dev.akpdemoapps.link> |
 | qa | <https://deploy-anywhere-vm-qa.akpdemoapps.link> |
-| uat | <https://deploy-anywhere-vm-uat.akpdemoapps.link> |
-| prod | <https://deploy-anywhere-vm-prod.akpdemoapps.link> |
+| prod-east | <https://deploy-anywhere-vm-prod-east.akpdemoapps.link> |
+| prod-west | <https://deploy-anywhere-vm-prod-west.akpdemoapps.link> |
 
-They do not load while the VMs sleep.
+Both prod VMs run in us-west-2: east and west are names in the demo, not AWS
+regions. The URLs do not load while the VMs sleep.
 
 ## Pre-demo checklist
 
 1. Promote `wake` 15 minutes ahead, and check that it ends green.
 2. Check that `latency: 0` is set in `vm-app/config-chart/values.yaml` on `main`
    of `sedemo-monorepo`. It was `10` when this page was written, which fails every
-   verification. To fix it, run `new-freight.sh app --latency 0` and promote the
+   verification. To fix it, run `new-freight.sh app --latency 0` and take the
    new Freight to the stages you will show.
-3. Check that all stages are green.
+3. Check that all the stages you will show are green.
 
 ## Start and stop
 
@@ -148,31 +155,46 @@ They do not load while the VMs sleep.
    can end up mixed. Promote the one you want again.
 5. If one stage fails to wake, `wake` goes red but the other stages may be up.
    Promoting `wake` again is safe. A stage that has no VMs yet is not a failure:
-   its job says "nothing to wake". Promote Freight to that stage.
+   its job says "nothing to wake". A release creates its VM.
 6. Aborting the promotion does not cancel the GitHub run.
-7. `sleep` does not wait for a verification. Check that dev and qa are not
-   verifying first. Otherwise dev rolls back, and its VM starts again and stays
-   up until the next sleep. Promote the release again after the next wake.
+7. `sleep` does not wait for a verification. Check first that no stage is
+   verifying. Otherwise that verification fails. dev then also rolls back, and its VM
+   starts again and stays up until the next sleep. Promote the release again to that
+   stage after the next wake.
 8. Destroy is in GitHub only: workflow `aws-destroy.yml` in `sedemo-vm-infra`,
    with `deploy-anywhere-vm` typed into the input `confirm`.
 
 ## Known limits
 
-1. The first promotion into dev, qa, uat and prod can error: each needs both `app`
-   and `base-image` Freight, and the first promotion brings only one. Promoting the
-   other then works. dev and qa recover on their own. For prod, both must also be
-   verified in both qa and uat.
-2. After an auto-rollback, dev stays put until a person promotes.
-3. Re-verifying a stage while it sleeps fails. Wake first.
-4. A release after a destroy recreates dev and qa. `wake` does not recreate
-   anything: after a destroy, promote Freight to each stage again (prod through
-   its PR and approval).
-5. The `delete_amis` option of the destroy removes every baked AMI, so existing
-   base-image Freight points to nothing. Bake again, and promote the new
+1. The first promotion into dev, qa and prod-approval can error: each needs both
+   `app` and `base-image` Freight, and the first promotion brings only one. Promoting
+   the other then works. dev and qa recover on their own. For prod-approval, promote
+   the other Freight by hand: only that second promotion opens an issue, and the
+   issue shows `(none)` for what prod runs now. After the approval, each prod gets
+   two promotions on its own: one errors, and the other deploys both. The result
+   comment is skipped when the promotion that deploys is not the one for the Freight
+   that carries the issue key.
+2. `app` and `base-image` Freight are approved separately when they change
+   separately: two promotions to prod-approval and two issues.
+3. A failed prod promotion is not retried. Promote the same Freight to that prod
+   again by hand; it needs no new approval. Do this before the next release: the
+   issue reads what prod runs now from the last render of prod-east only, even if
+   that deploy failed or prod-west runs something else.
+4. After an auto-rollback, dev stays put until a person promotes. The prods never roll
+   back on their own, and approving older Freight again does not roll them back.
+   Promote the older Freight to each prod by hand. That prod then stops following
+   approvals for that kind of Freight until you choose "Resume auto-promotion" on
+   it, or promote its newest approved Freight.
+5. Re-verifying a stage while it sleeps fails. Wake first.
+6. After a destroy, `wake` does not recreate anything. A new release recreates dev and
+   qa, and both prods once it is approved. Without a new release, promote Freight to
+   each stage by hand. The prods take Freight that is already approved, with no new
+   issue. The `delete_amis` option of the destroy removes every baked AMI, so
+   existing base-image Freight points to nothing. Bake again, and take the new
    base-image Freight to each stage before any app Freight.
-6. Use `--latency 10`, not `--error-rate`, for the bad build: the app inverts the
+7. Use `--latency 10`, not `--error-rate`, for the bad build: the app inverts the
    error rate.
-7. A stage stops by itself 3 to 4 hours after its last wake or deploy, or later if
+8. A stage stops by itself 3 to 4 hours after its last wake or deploy, or later if
    GitHub starts the run late. The backstop is a job in the cluster, and
    merging does not deploy it: someone must review the diff of the Argo CD
    Application `app-of-components` and sync it by hand. Once synced, the job runs
@@ -180,12 +202,12 @@ They do not load while the VMs sleep.
    12 hours or more, and stops nothing. With dry-run turned off it stops them.
    The 12 hours count from the VM's last start: promoting `wake` while it runs does
    not restart them.
-8. The URLs are public, like the other demos.
 
 ## Assumptions
 
 - A private DNS zone, `deploy-anywhere-vm.internal`, holds one name per VM. The
   shared ingress and the verification use those names.
+- The URLs are public, like the other demos.
 - The automatic sleep runs hourly, at minute 17, and stops stages that have been
   awake 3 hours or more. GitHub can start a scheduled run late or skip it.
 - At one or two demos a week, the demo costs about $47 to $52 a year.
@@ -210,9 +232,9 @@ Set these up in this order:
 Kargo also needs these shared credentials, defined in
 `secrets/kargo-sync-secrets.yaml`. No values are committed here.
 
-- `jira-access-secret`, for the prod CHANGE issues.
+- `jira-access-secret`, for the CHANGE issues.
 - A GitHub credential for `https://github.com/akuity`. The promotions use it to
-  push and open PRs in `sedemo-platform`, and to run and watch workflows in
+  push the rendered branches in `sedemo-platform`, and to run and watch workflows in
   `sedemo-vm-infra`. The manifests do not show what it is allowed to do, so check
   that first.
 
