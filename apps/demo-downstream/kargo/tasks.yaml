@@ -1,32 +1,61 @@
+# Saves the Freight's chart, config and image tag as the Stage's release.
+# Argo CD applies it to every customer in the Stage.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: PromotionTask
 metadata:
-  name: render-instance
+  name: release
   namespace: demo-downstream
 spec:
   vars:
-  - name: customer
-    value: ""
-  - name: region
-    value: ""
-  - name: env
-    value: ""
+  - name: gitRepo
+    value: https://github.com/akuity/sedemo-platform
   - name: imageRepo
     value: ghcr.io/akuity/guestbook
-  - name: src
-    value: ./src
+  - name: freight
+    value: ./freight/apps/demo-downstream
+  - name: release
+    value: ./main/apps/demo-downstream/releases/${{ ctx.stage }}
   steps:
-  - uses: helm-template
+  - uses: git-clone
     config:
-      releaseName: ${{ vars.customer }}-${{ vars.region }}
-      path: ${{ vars.src }}/apps/demo-downstream/chart
-      valuesFiles:
-      - ${{ vars.src }}/apps/demo-downstream/config/base/values.yaml
-      - ${{ vars.src }}/apps/demo-downstream/config/regions/${{ vars.region }}.yaml
-      - ${{ vars.src }}/apps/demo-downstream/config/customers/${{ vars.customer }}.yaml
-      - ${{ vars.src }}/apps/demo-downstream/config/envs/${{ vars.env }}.yaml
-      outPath: ${{ vars.src }}/apps/demo-downstream/rendered/${{ vars.customer }}/${{ vars.region }}/${{ vars.env }}/manifests.yaml
-      namespace: demo-downstream-${{ vars.env }}
-      setValues:
+      repoURL: ${{ vars.gitRepo }}
+      checkout:
+      - commit: ${{ commitFrom(vars.gitRepo).ID }}
+        path: ./freight
+      - branch: main
+        path: ./main
+  - uses: delete
+    config:
+      paths:
+      - ${{ vars.release }}/chart
+      - ${{ vars.release }}/config
+  - uses: copy
+    config:
+      inPath: ${{ vars.freight }}/chart
+      outPath: ${{ vars.release }}/chart
+  - uses: copy
+    config:
+      inPath: ${{ vars.freight }}/config
+      outPath: ${{ vars.release }}/config
+      ignore: instances/
+  - uses: yaml-update
+    config:
+      path: ${{ vars.release }}/version.yaml
+      updates:
       - key: image.tag
         value: ${{ imageFrom(vars.imageRepo).Tag }}
+  - uses: git-commit
+    config:
+      path: ./main
+      message: "downstream ${{ ctx.stage }}: promote ${{ imageFrom(vars.imageRepo).Tag }} [skip ci]"
+  - uses: git-push
+    config:
+      path: ./main
+      targetBranch: main
+  - uses: argocd-update
+    config:
+      apps:
+      - selector:
+          matchLabels:
+            demo-downstream/stage: ${{ ctx.stage }}
+        namespace: argocd

@@ -19,5 +19,5 @@ spec:
       name: "regex:prod-us-east-customer.*|prod-eu-west-customer.*"
     autoPromotionEnabled: false
   - stageSelector:
-      name: "regex:prod.*"
+      name: "regex:^prod-(us-east|eu-west)$"
     autoPromotionEnabled: true

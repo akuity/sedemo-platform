@@ -15,66 +15,9 @@ spec:
       direct: true
   promotionTemplate:
     spec:
-      vars:
-      - name: gitRepo
-        value: https://github.com/akuity/sedemo-platform
-      - name: imageRepo
-        value: ghcr.io/akuity/guestbook
-      - name: src
-        value: ./src
       steps:
-      - uses: git-clone
-        config:
-          repoURL: ${{ vars.gitRepo }}
-          checkout:
-          - branch: main
-            path: ${{ vars.src }}
       - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-a
-        - name: region
-          value: us-east
-        - name: env
-          value: dev
-      - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-b
-        - name: region
-          value: us-east
-        - name: env
-          value: dev
-      - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-d
-        - name: region
-          value: us-east
-        - name: env
-          value: dev
-      - uses: git-commit
-        as: commit
-        config:
-          path: ${{ vars.src }}
-          message: "downstream dev-us: promote ${{ imageFrom(vars.imageRepo).Tag }} [skip ci]"
-      - uses: git-push
-        config:
-          path: ${{ vars.src }}
-          targetBranch: main
-      - uses: argocd-update
-        config:
-          apps:
-          - name: downstream-customer-a-us-east-dev
-            namespace: argocd
-          - name: downstream-customer-b-us-east-dev
-            namespace: argocd
-          - name: downstream-customer-d-us-east-dev
-            namespace: argocd
-
+          name: release
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
@@ -93,83 +36,11 @@ spec:
       direct: true
   promotionTemplate:
     spec:
-      vars:
-      - name: gitRepo
-        value: https://github.com/akuity/sedemo-platform
-      - name: imageRepo
-        value: ghcr.io/akuity/guestbook
-      - name: src
-        value: ./src
       steps:
-      - uses: git-clone
-        config:
-          repoURL: ${{ vars.gitRepo }}
-          checkout:
-          - branch: main
-            path: ${{ vars.src }}
       - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-a
-        - name: region
-          value: eu-west
-        - name: env
-          value: dev
-      - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-b
-        - name: region
-          value: eu-west
-        - name: env
-          value: dev
-      - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-c
-        - name: region
-          value: eu-west
-        - name: env
-          value: dev
-      - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-e
-        - name: region
-          value: eu-west
-        - name: env
-          value: dev
-      - uses: git-commit
-        as: commit
-        config:
-          path: ${{ vars.src }}
-          message: "downstream dev-eu: promote ${{ imageFrom(vars.imageRepo).Tag }} [skip ci]"
-      - uses: git-push
-        config:
-          path: ${{ vars.src }}
-          targetBranch: main
-      - uses: argocd-update
-        config:
-          apps:
-          - name: downstream-customer-a-eu-west-dev
-            namespace: argocd
-          - name: downstream-customer-b-eu-west-dev
-            namespace: argocd
-          - name: downstream-customer-c-eu-west-dev
-            namespace: argocd
-          - name: downstream-customer-e-eu-west-dev
-            namespace: argocd
-
+          name: release
 ---
-# ─────────────────────────────────────────────────────────────────────────────
-# STAGE: staging  (convergence gate — both dev regions must pass)
-# Auto-promotes once dev-us AND dev-eu have the same Freight.
-# Renders representative US + EU instances to demo-downstream-staging.
-# ─────────────────────────────────────────────────────────────────────────────
+# Waits for both dev regions.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:
@@ -190,59 +61,11 @@ spec:
       availabilityStrategy: All
   promotionTemplate:
     spec:
-      vars:
-      - name: gitRepo
-        value: https://github.com/akuity/sedemo-platform
-      - name: imageRepo
-        value: ghcr.io/akuity/guestbook
-      - name: src
-        value: ./src
       steps:
-      - uses: git-clone
-        config:
-          repoURL: ${{ vars.gitRepo }}
-          checkout:
-          - branch: main
-            path: ${{ vars.src }}
       - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-a
-        - name: region
-          value: us-east
-        - name: env
-          value: staging
-      - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-a
-        - name: region
-          value: eu-west
-        - name: env
-          value: staging
-      - uses: git-commit
-        as: commit
-        config:
-          path: ${{ vars.src }}
-          message: "downstream staging: promote ${{ imageFrom(vars.imageRepo).Tag }} [skip ci]"
-      - uses: git-push
-        config:
-          path: ${{ vars.src }}
-          targetBranch: main
-      - uses: argocd-update
-        config:
-          apps:
-          - name: downstream-customer-a-us-east-staging
-            namespace: argocd
-          - name: downstream-customer-a-eu-west-staging
-            namespace: argocd
-
+          name: release
 ---
-# ─────────────────────────────────────────────────────────────────────────────
-# STAGE: qa  (manual gate — human sign-off after staging validation)
-# ─────────────────────────────────────────────────────────────────────────────
+# The approval. It deploys nothing; promoting to it releases the Freight to prod.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:
@@ -251,6 +74,7 @@ metadata:
   annotations:
     kargo.akuity.io/color: amber
 spec:
+  shard: sedemo-primary
   requestedFreight:
   - origin:
       kind: Warehouse
@@ -258,7 +82,12 @@ spec:
     sources:
       stages:
       - staging
-
+  promotionTemplate:
+    spec:
+      steps:
+      - uses: compose-output
+        config:
+          approved: ${{ imageFrom("ghcr.io/akuity/guestbook").Tag }}
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
@@ -280,104 +109,11 @@ spec:
         selectionPolicy: MatchUpstream
   promotionTemplate:
     spec:
-      vars:
-      - name: gitRepo
-        value: https://github.com/akuity/sedemo-platform
-      - name: imageRepo
-        value: ghcr.io/akuity/guestbook
-      - name: src
-        value: ./src
       steps:
-      - uses: git-clone
-        config:
-          repoURL: ${{ vars.gitRepo }}
-          checkout:
-          - branch: main
-            path: ${{ vars.src }}
       - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-a
-        - name: region
-          value: us-east
-        - name: env
-          value: prod
-      - uses: git-commit
-        as: commit
-        config:
-          path: ${{ vars.src }}
-          message: "downstream prod-us-east: promote ${{ imageFrom(vars.imageRepo).Tag }} [skip ci]"
-      - uses: git-push
-        config:
-          path: ${{ vars.src }}
-          targetBranch: main
-      - uses: argocd-update
-        config:
-          apps:
-          - name: downstream-customer-a-us-east-prod
-            namespace: argocd
-
+          name: release
 ---
-apiVersion: kargo.akuity.io/v1alpha1
-kind: Stage
-metadata:
-  name: prod-us-east-customer-d
-  namespace: demo-downstream
-  annotations:
-    kargo.akuity.io/color: amber
-spec:
-  shard: sedemo-primary
-  requestedFreight:
-  - origin:
-      kind: Warehouse
-      name: demo-downstream
-    sources:
-      stages:
-      - prod-us-east
-      autoPromotionOptions:
-        selectionPolicy: MatchUpstream
-  promotionTemplate:
-    spec:
-      vars:
-      - name: gitRepo
-        value: https://github.com/akuity/sedemo-platform
-      - name: imageRepo
-        value: ghcr.io/akuity/guestbook
-      - name: src
-        value: ./src
-      steps:
-      - uses: git-clone
-        config:
-          repoURL: ${{ vars.gitRepo }}
-          checkout:
-          - branch: main
-            path: ${{ vars.src }}
-      - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-d
-        - name: region
-          value: us-east
-        - name: env
-          value: prod
-      - uses: git-commit
-        as: commit
-        config:
-          path: ${{ vars.src }}
-          message: "downstream prod-us-east-customer-d: promote ${{ imageFrom(vars.imageRepo).Tag }} [skip ci]"
-      - uses: git-push
-        config:
-          path: ${{ vars.src }}
-          targetBranch: main
-      - uses: argocd-update
-        config:
-          apps:
-          - name: downstream-customer-d-us-east-prod
-            namespace: argocd
-
----
+# Change freeze: promoted by hand.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:
@@ -398,44 +134,34 @@ spec:
         selectionPolicy: MatchUpstream
   promotionTemplate:
     spec:
-      vars:
-      - name: gitRepo
-        value: https://github.com/akuity/sedemo-platform
-      - name: imageRepo
-        value: ghcr.io/akuity/guestbook
-      - name: src
-        value: ./src
       steps:
-      - uses: git-clone
-        config:
-          repoURL: ${{ vars.gitRepo }}
-          checkout:
-          - branch: main
-            path: ${{ vars.src }}
       - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-b
-        - name: region
-          value: us-east
-        - name: env
-          value: prod
-      - uses: git-commit
-        as: commit
-        config:
-          path: ${{ vars.src }}
-          message: "downstream prod-us-east-customer-b: promote ${{ imageFrom(vars.imageRepo).Tag }} [skip ci]"
-      - uses: git-push
-        config:
-          path: ${{ vars.src }}
-          targetBranch: main
-      - uses: argocd-update
-        config:
-          apps:
-          - name: downstream-customer-b-us-east-prod
-            namespace: argocd
-
+          name: release
+---
+# Change freeze: promoted by hand.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod-us-east-customer-d
+  namespace: demo-downstream
+  annotations:
+    kargo.akuity.io/color: amber
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: demo-downstream
+    sources:
+      stages:
+      - prod-us-east
+      autoPromotionOptions:
+        selectionPolicy: MatchUpstream
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: release
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
@@ -458,55 +184,9 @@ spec:
         selectionPolicy: MatchUpstream
   promotionTemplate:
     spec:
-      vars:
-      - name: gitRepo
-        value: https://github.com/akuity/sedemo-platform
-      - name: imageRepo
-        value: ghcr.io/akuity/guestbook
-      - name: src
-        value: ./src
       steps:
-      - uses: git-clone
-        config:
-          repoURL: ${{ vars.gitRepo }}
-          checkout:
-          - branch: main
-            path: ${{ vars.src }}
       - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-a
-        - name: region
-          value: eu-west
-        - name: env
-          value: prod
-      - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-e
-        - name: region
-          value: eu-west
-        - name: env
-          value: prod
-      - uses: git-commit
-        as: commit
-        config:
-          path: ${{ vars.src }}
-          message: "downstream prod-eu-west: promote ${{ imageFrom(vars.imageRepo).Tag }} [skip ci]"
-      - uses: git-push
-        config:
-          path: ${{ vars.src }}
-          targetBranch: main
-      - uses: argocd-update
-        config:
-          apps:
-          - name: downstream-customer-a-eu-west-prod
-            namespace: argocd
-          - name: downstream-customer-e-eu-west-prod
-            namespace: argocd
-
+          name: release
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
@@ -517,9 +197,6 @@ metadata:
     kargo.akuity.io/color: blue
 spec:
   shard: sedemo-primary
-  verification:
-    analysisTemplates:
-    - name: e2e-verification
   requestedFreight:
   - origin:
       kind: Warehouse
@@ -529,47 +206,16 @@ spec:
       - qa
       autoPromotionOptions:
         selectionPolicy: MatchUpstream
+  verification:
+    analysisTemplates:
+    - name: e2e-verification
   promotionTemplate:
     spec:
-      vars:
-      - name: gitRepo
-        value: https://github.com/akuity/sedemo-platform
-      - name: imageRepo
-        value: ghcr.io/akuity/guestbook
-      - name: src
-        value: ./src
       steps:
-      - uses: git-clone
-        config:
-          repoURL: ${{ vars.gitRepo }}
-          checkout:
-          - branch: main
-            path: ${{ vars.src }}
       - task:
-          name: render-instance
-        vars:
-        - name: customer
-          value: customer-c
-        - name: region
-          value: eu-west
-        - name: env
-          value: uat
-      - uses: git-commit
-        as: commit
-        config:
-          path: ${{ vars.src }}
-          message: "downstream uat-customer-c: promote ${{ imageFrom(vars.imageRepo).Tag }} [skip ci]"
-      - uses: git-push
-        config:
-          path: ${{ vars.src }}
-          targetBranch: main
-      - uses: argocd-update
-        config:
-          apps:
-          - name: downstream-customer-c-eu-west-uat
-            namespace: argocd
-
+          name: release
 ---
+# Change freeze: promoted by hand after UAT.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:
@@ -590,49 +236,28 @@ spec:
         selectionPolicy: MatchUpstream
   promotionTemplate:
     spec:
-      vars:
-      - name: gitRepo
-        value: https://github.com/akuity/sedemo-platform
-      - name: imageRepo
-        value: ghcr.io/akuity/guestbook
-      - name: src
-        value: ./src
       steps:
-      - uses: git-clone
-        config:
-          repoURL: ${{ vars.gitRepo }}
-          checkout:
-          - branch: main
-            path: ${{ vars.src }}
-      - uses: helm-template
-        config:
-          releaseName: customer-c-eu-west
-          path: ${{ vars.src }}/apps/demo-downstream/chart
-          valuesFiles:
-          - ${{ vars.src }}/apps/demo-downstream/config/base/values.yaml
-          - ${{ vars.src }}/apps/demo-downstream/config/regions/eu-west.yaml
-          - ${{ vars.src }}/apps/demo-downstream/config/customers/customer-c.yaml
-          - ${{ vars.src }}/apps/demo-downstream/config/envs/prod.yaml
-          outPath: ${{ vars.src }}/apps/demo-downstream/rendered/customer-c/eu-west/prod/manifests.yaml
-          namespace: demo-downstream-prod
-          setValues:
-          - key: image.tag
-            value: ${{ imageFrom(vars.imageRepo).Tag }}
-          - key: replicaCount
-            value: "0"
-          - key: useRollout
-            value: "true"
-      - uses: git-commit
-        as: commit
-        config:
-          path: ${{ vars.src }}
-          message: "downstream prod-eu-west-customer-c: promote ${{ imageFrom(vars.imageRepo).Tag }} [skip ci]"
-      - uses: git-push
-        config:
-          path: ${{ vars.src }}
-          targetBranch: main
-      - uses: argocd-update
-        config:
-          apps:
-          - name: downstream-customer-c-eu-west-prod
-            namespace: argocd
+      - task:
+          name: release
+---
+# Pinned version, outside the train.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: Stage
+metadata:
+  name: prod-eu-west-customer-e
+  namespace: demo-downstream
+  annotations:
+    kargo.akuity.io/color: red
+spec:
+  shard: sedemo-primary
+  requestedFreight:
+  - origin:
+      kind: Warehouse
+      name: customer-e-pinned
+    sources:
+      direct: true
+  promotionTemplate:
+    spec:
+      steps:
+      - task:
+          name: release

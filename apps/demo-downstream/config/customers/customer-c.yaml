@@ -14,3 +14,6 @@ resources:
 featureFlags:
   advancedAnalytics: true
   riskEngine: v2
+
+# Prod rolls out as a canary instead of all at once.
+canaryInProd: true

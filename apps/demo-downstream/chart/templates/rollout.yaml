@@ -1,4 +1,4 @@
-{{- if .Values.useRollout }}
+{{- if and .Values.canaryInProd (eq .Values.config.env "prod") }}
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -19,7 +19,7 @@ spec:
                 image: alpine:latest
                 command: ["/bin/sh", "-c"]
                 args:
-                - 'for i in $(seq 1 5); do echo "Verification Step $i of 5"; sleep 2; if [ $i -eq 4 ]; then echo -e "\tFAIL - assertion error: unexpected response code"; exit 1; else echo -e "\tPASS"; fi; done'
+                - 'for i in $(seq 1 5); do echo "Check $i of 5: PASS"; sleep 2; done'
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout

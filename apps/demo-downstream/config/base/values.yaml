@@ -15,9 +15,7 @@ resources:
 
 featureFlags:
   advancedAnalytics: false
-  riskEngine: v1.22222
-  lattedog: false
-  momodog: false
+  riskEngine: v1
   complianceMode: standard
 
 config:
