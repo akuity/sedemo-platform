@@ -103,8 +103,13 @@ sources() {
 sources dev '{"direct":true}'
 sources qa '{"stages":["dev"]}'
 sources prod-approval '{"stages":["qa"]}'
-sources prod-east '{"stages":["prod-approval"]}'
-sources prod-west '{"stages":["prod-approval"]}'
+# MatchUpstream: a prod deploys the Freight prod-approval holds, which is the Freight
+# approved last. The default policy takes the newest, so it can ignore an approval.
+sources prod-east '{"stages":["prod-approval"],"autoPromotionOptions":{"selectionPolicy":"MatchUpstream"}}'
+sources prod-west '{"stages":["prod-approval"],"autoPromotionOptions":{"selectionPolicy":"MatchUpstream"}}'
+assert "t: only the prods set autoPromotionOptions" "$dir/stages.yaml" '
+  [.[] | select(.kind == "Stage" and any(.spec.requestedFreight[]; .sources | has("autoPromotionOptions"))) | .metadata.name]
+  | sort == ["prod-east","prod-west"]'
 
 # u. One VM per stage, with the short name of the stage, in every place that names it.
 envs="$(cd "$app/env" && printf '%s ' */)"
@@ -535,7 +540,9 @@ count "r9: README does not name the removed stage uat" "$(grep -ciw uat "$readme
 has 'r9: "Known limits" covers the first release, failures and rollbacks' "$limits_text" \
   "has no app Freight yet" "Nothing is broken" "On prod-approval, promote the missing kind by hand" \
   "On the other stages, wait" "Only that second promotion opens an issue" "are approved separately" "A failed prod promotion is not retried" \
-  "from the last render of prod-east only" "Promote the older Freight to each prod by hand" "Resume auto-promotion"
+  "from the last render of prod-east only" "approving older Freight again rolls both back" "Resume auto-promotion" \
+  "puts a hold on it when prod-approval holds other Freight of that kind, or none"
+hasnt "r9: README does not deny that an approval rolls the prods back" "$readme" "does not roll them back" "newest approved freight"
 has 'r10: "Known limits" covers rejected Freight, the comments and the second issue' "$limits_text" \
   "It does not read a rejection from Jira" "It remembers only the last request" "goes around prod-approval and this check" \
   "comments on the last issue it opened itself, which can be an older or a rejected one" "leaves no comment if it never opened one" \
