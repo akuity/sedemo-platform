@@ -1,0 +1,10 @@
+# Nothing runs by default. Set value to 1 to run every service.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+- target:
+    kind: Deployment
+  patch: |-
+    - op: add
+      path: /spec/replicas
+      value: 0
