@@ -1,0 +1,4 @@
+config:
+  customerId: crd-0006
+  customerTier: standard
+  maxConnections: 200
