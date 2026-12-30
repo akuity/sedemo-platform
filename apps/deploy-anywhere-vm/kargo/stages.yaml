@@ -131,6 +131,13 @@ spec:
 # CHANGE issue and waits for Approved. It has no VM, so it has no verification:
 # Kargo marks its Freight verified when the promotion succeeds. The render is
 # only read for the ticket and is never pushed.
+#
+# The Stage holds one Freight of each kind, and a promotion takes the other kind
+# along, even one whose own promotion was rejected and aborted. So the Stage
+# remembers, in its metadata, what the last issue requested (requested-*) and what
+# was last approved (approved-*), and its first step refuses to take along Freight
+# that was requested and not approved. Expressions cannot name that Freight, so it
+# is identified by its artifacts: vars heldApp and heldBaseImage.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:
@@ -155,7 +162,51 @@ spec:
       - qa
   promotionTemplate:
     spec:
+      vars:
+      # '' when the Stage holds no Freight of that kind.
+      - name: heldApp
+        value: >-
+          ${{ imageFrom("ghcr.io/akuity/sedemo-monorepo-rollouts-app", warehouse("app")) == nil ? '' :
+          imageFrom("ghcr.io/akuity/sedemo-monorepo-rollouts-app", warehouse("app")).Tag
+          + '@' + imageFrom("ghcr.io/akuity/sedemo-monorepo-rollouts-app", warehouse("app")).Digest
+          + ' chart@' + (commitFrom("https://github.com/akuity/sedemo-monorepo", warehouse("app"))?.ID ?? '') }}
+      - name: heldBaseImage
+        value: >-
+          ${{ commitFrom("https://github.com/akuity/sedemo-vm-infra", warehouse("base-image")) == nil ? '' :
+          'infra@' + commitFrom("https://github.com/akuity/sedemo-vm-infra", warehouse("base-image")).ID }}
       steps:
+      # When both kinds were rejected, either may be requested again: its issue
+      # covers both. requested-by: Kargo runs a promotion again from its first step
+      # if the controller restarts during the wait, and it must not stop itself.
+      - uses: fail
+        as: rejected-freight
+        vars:
+        - name: memory
+          value: ${{ stageMetadata(ctx.stage) }}
+        - name: appRejected
+          value: >-
+            ${{ vars.heldApp != '' && vars.heldApp == vars.memory?.['requested-app']
+            && vars.heldApp != vars.memory?.['approved-app'] }}
+        - name: baseImageRejected
+          value: >-
+            ${{ vars.heldBaseImage != '' && vars.heldBaseImage == vars.memory?.['requested-base-image']
+            && vars.heldBaseImage != vars.memory?.['approved-base-image'] }}
+        - name: other
+          value: "${{ ctx.targetFreight.origin.name == 'app' ? 'base-image' : 'app' }}"
+        if: >-
+          ${{ success() && (vars.memory?.['requested-by'] != ctx.promotion && (vars.other == 'app'
+          ? vars.appRejected && !vars.baseImageRejected : vars.baseImageRejected && !vars.appRejected)) }}
+        config:
+          message: >-
+            prod-approval still holds ${{ vars.memory['requested-' + vars.other + '-name'] }}.
+            ${{ (vars.memory['requested-issue'] ?? '') != ''
+            ? 'It was requested in ' + vars.memory['requested-issue'] + ' and not approved: that promotion did not succeed.'
+            : 'It was requested earlier and not approved: that promotion stopped before its Jira issue was recorded.' }}
+            This promotion would release it too, so it stopped. Nothing is broken, and no
+            Jira issue was opened. To continue, do one of these: (1) to leave it out, promote
+            an approved ${{ vars.other }} Freight to prod-approval; (2) to request it again,
+            promote the same ${{ vars.other }} Freight to prod-approval again. The Freight of
+            this promotion is remembered and goes with either one.
       # Rendered as prod-east, so the "now" side of the ticket is what prod-east
       # runs. Before the first release its branch does not exist: vm-render
       # creates it empty, and the ticket says (none).
@@ -186,6 +237,21 @@ spec:
           chartCommit: ${{ outputs.render.chartCommit }}
           prevPackages: "${{ outputs.render.prevInfraCommit == outputs.render.infraCommit ? './infra/aws/images/packages.txt' : './infra-prev/aws/images/packages.txt' }}"
           packages: ./infra/aws/images/packages.txt
+      # Before the issue exists, so a promotion that fails here still counts as
+      # requested. The old issue key is cleared: it belongs to another request.
+      - uses: set-metadata
+        as: remember-request
+        config:
+          updates:
+          - kind: Stage
+            name: ${{ ctx.stage }}
+            values:
+              requested-by: ${{ ctx.promotion }}
+              requested-app: ${{ vars.heldApp }}
+              requested-app-name: app ${{ outputs.render.appVersion }}
+              requested-base-image: ${{ vars.heldBaseImage }}
+              requested-base-image-name: base-image ${{ outputs.render.baseTemplate }}
+              requested-issue: ''
       - uses: jira
         as: change
         config:
@@ -308,6 +374,10 @@ spec:
             name: ${{ ctx.targetFreight.name }}
             values:
               jira-issue-key: ${{ outputs.change.key }}
+          - kind: Stage
+            name: ${{ ctx.stage }}
+            values:
+              requested-issue: ${{ outputs.change.key }}
       - uses: jira
         as: change-approved
         config:
@@ -342,6 +412,19 @@ spec:
           message: "${{ outputs.change.key }} approved by ${{ last(filter(outputs.approval.changelog.histories, any(.items, .field == 'status' && .toString == 'Approved')))?.author?.displayName ?? 'unknown' }} for ${{ outputs.render.appVersion }} on ${{ outputs.render.baseTemplate }}"
           data:
             issue: https://eddiewebb.atlassian.net/browse/${{ outputs.change.key }}
+      # Last, so a promotion that succeeds is always remembered as approved, and one
+      # that fails is not.
+      - uses: set-metadata
+        as: remember-approval
+        retry:
+          errorThreshold: 3
+        config:
+          updates:
+          - kind: Stage
+            name: ${{ ctx.stage }}
+            values:
+              approved-app: ${{ vars.heldApp }}
+              approved-base-image: ${{ vars.heldBaseImage }}
 ---
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage

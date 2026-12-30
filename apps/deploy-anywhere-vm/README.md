@@ -59,10 +59,18 @@ apps/deploy-anywhere-vm/scripts/new-freight.sh app
 
 Kargo waits only for the status Approved, and by default checks every five
 minutes. After a rejection the promotion keeps showing Running and nothing is
-deployed: abort it in Kargo by hand. prod-approval still holds the rejected Freight.
-If you then approve Freight of the other kind (`app` or `base-image`), that release
-includes the rejected Freight too, and its issue lists it. To leave it out, first
-promote an older Freight of the same kind to prod-approval, and approve that.
+deployed: abort it in Kargo by hand. prod-approval still holds the rejected Freight,
+but does not let it go out with the next approval. If you then promote Freight of the
+other kind (`app` or `base-image`), that promotion stops at its first step, opens no
+Jira issue, and says what it held back. There are two ways to continue:
+
+- To leave the rejected Freight out, promote an approved Freight of the same kind to
+  prod-approval.
+- To request it again, promote the same Freight to prod-approval again.
+
+Kargo remembers the Freight it stopped and takes it along with either one, so the new
+issue covers both. If one rejected issue brought new Freight of both kinds, promote
+either of them again: that issue also covers both.
 
 **2. A bad build fails in dev and rolls back.**
 
@@ -180,7 +188,10 @@ regions. The URLs do not load while the VMs sleep.
    On a prod, the result comment is skipped when the promotion that deploys is not
    the one for the Freight that carries the issue key.
 2. `app` and `base-image` Freight are approved separately when they change
-   separately: two promotions to prod-approval and two issues.
+   separately: two promotions to prod-approval and two issues. Each issue lists both
+   kinds, because prod-approval always holds one of each. After a rejection, the other
+   kind is stopped until you take one of the two ways out in the
+   [talk track](#talk-track).
 3. A failed prod promotion is not retried. Promote the same Freight to that prod
    again by hand; it needs no new approval. Do this before the next release: the
    issue reads what prod runs now from the last render of prod-east only, even if
@@ -207,9 +218,26 @@ regions. The URLs do not load while the VMs sleep.
    12 hours or more, and stops nothing. With dry-run turned off it stops them.
    The 12 hours count from the VM's last start: promoting `wake` while it runs does
    not restart them.
-9. If rejected `app` Freight later goes out with an approved `base-image` release, or
-   the reverse, its "Deployed" comment lands on the rejected issue.
-10. Promoting Freight that prod-approval already holds opens another issue, which needs
+9. prod-approval stops rejected Freight from going out with the other kind, within
+   these limits:
+   - It does not read a rejection from Jira. Freight counts as rejected when it was
+     requested and that promotion did not succeed, even if it failed after the
+     approval. The Freight approved last stays approved, even if a later issue that
+     lists it is rejected.
+   - It remembers only the last request. Example: `app` Freight X is rejected, other
+     `app` Freight is requested, and X is promoted again but fails or is stopped before
+     its new issue. An approved `base-image` release then takes X along. Its issue lists
+     X, so read both kinds before you approve.
+   - Approving Freight by hand in Kargo, or promoting it straight to a prod by hand,
+     goes around prod-approval and this check.
+10. Each prod comments "Deployed" on the issue key stored on the Freight it promotes.
+    prod-approval writes that key only on the Freight you promote to it, not on the kind
+    it takes along. So Freight approved as the other kind comments on the last issue it
+    opened itself, which can be an older or a rejected one, or leaves no comment if it
+    never opened one. In the example of item 9, X deploys and comments on the issue that
+    rejected it. The issue that approved the release gets a comment only for the kind
+    that opened it.
+11. Promoting Freight that prod-approval already holds opens another issue, which needs
     its own approval.
 
 ## Assumptions
