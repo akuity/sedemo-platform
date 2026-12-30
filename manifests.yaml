@@ -19,7 +19,7 @@ spec:
       - env:
         - name: PORT
           value: "9555"
-        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.7@sha256:7b26b5ea1a6472ca62b3c20c6f6ac12dd1fbcf18ba596a2c174982bcccdfc0c8
+        image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/adservice:v0.10.8@sha256:2463819ff8084f2ede9c169dee878651c58f6ec08777433c716e35abc8309cfc
         livenessProbe:
           grpc:
             port: 9555
