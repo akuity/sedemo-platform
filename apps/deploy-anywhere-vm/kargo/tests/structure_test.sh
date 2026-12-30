@@ -182,7 +182,7 @@ assert "e: base-image Warehouse watches aws/images only" "$dir/warehouses.yaml" 
 assert "g: vm-render reads ami_id from the image record and refuses Freight without it" "$dir/tasks.yaml" '
   .[] | select(.metadata.name == "vm-render") | .spec.steps
   | ([.[] | select(.as == "base") | .config.outputs[] | select(.name == "ami_id") | .fromExpression] == ["ami_id"])
-    and ([.[] | select(.uses == "fail") | .if | contains("task.outputs.base.ami_id")] == [true])'
+    and ([.[] | select(.uses == "fail" and .as == null) | .if | contains("task.outputs.base.ami_id")] == [true])'
 
 # h. and l. The Freight script, by text only: it is never run here.
 if grep -qx 'PROJECT="deploy-anywhere-vm"' "$script" 2>/dev/null \
@@ -317,6 +317,9 @@ assert "w5: the issue names both prods and compares the app, the config chart an
   | if $got == $want and $issue.projectKey == "CHANGE"
       and $issue.summary == "deploy-anywhere-vm prod-east and prod-west: rollouts-app \(appver) on base \(base)"
     then true else {summary: $issue.summary, unexpected: ($got - $want), missing: ($want - $got)} end'
+assert "w9: no step of prod-approval sets continueOnError, so no release passes without its approval" "$dir/stages.yaml" "$defs"'
+  steps("prod-approval") | if length > 0 and all(.[]; has("continueOnError") | not) then true
+    else map(select(has("continueOnError")) | .as) end'
 for stage in prod-east prod-west; do
   # Everything but the names and the comment step is what qa already proved.
   assert "w6: $stage is qa with its own names, plus one Jira comment" "$dir/stages.yaml" "$defs"'
@@ -364,6 +367,10 @@ defs_if='
       + [{id: "Stage/prod-approval/infra-prev", cond:
             ("outputs.render.prevInfraCommit != \u0027\u0027 && "
               + "outputs.render.prevInfraCommit != outputs.render.infraCommit")},
+         {id: "PromotionTask/vm-render/need-app-freight", cond:
+            "commitFrom(vars.appRepo, warehouse(\"app\")) == nil"},
+         {id: "PromotionTask/vm-render/need-base-image-freight", cond:
+            "commitFrom(vars.infraRepo, warehouse(\"base-image\")) == nil"},
          {id: "PromotionTask/vm-render/fail", cond:
             ("(task.outputs.base.template ?? \u0027\u0027) == \u0027\u0027 || "
               + "(task.outputs.base.ami_id ?? \u0027\u0027) == \u0027\u0027")}]
@@ -374,10 +381,41 @@ assert "s1: every if starts with success() &&, so no step runs after a failure" 
   | [$exceptions[] | select([.kind, .object, .step, .reason] | all(.[]; type == "string" and test("\\S")) | not)] as $incomplete
   | [ifs[] | select(.if | test(form) | not) | select(id as $id | any($exceptions[]; id == $id) | not)] as $bad
   | if $incomplete == [] and $bad == [] then true else {bad: $bad, incomplete: $incomplete} end'
-assert "s2: exactly the four known steps have an if" "$dir" "$defs_if"'
+assert "s2: exactly the six known steps have an if" "$dir" "$defs_if"'
   [ifs[] | id] | sort | same([conditions[].id])'
 assert "s3: the condition after success() is unchanged on each of them" "$dir" "$defs_if"'
   [ifs[] | {id: id, cond: ((.if | capture(form) | .cond) // .if)}] | sort_by(.id) | same([conditions[]])'
+
+# --- x: vm-render on a stage that does not hold both Freight kinds, or is new ---
+defs_render="$defs_if"'
+  def render: .[] | select(.metadata.name == "vm-render") | .spec.steps;
+'
+assert "x1: vm-render starts with the two guards, before any git-clone, and nothing softens them" "$dir/tasks.yaml" "$defs_render"'
+  render | (.[:2] | map([.uses, .as, keys]))
+    == [("need-app-freight", "need-base-image-freight") | ["fail", ., ["as","config","if","uses"]]]
+    and .[2].uses == "git-clone"'
+# The whole text: a person acts on it. ctx.stage is the stage that person sees;
+# vars.stage would name prod-east on prod-approval.
+for guard in "app:an app" "base-image:a base-image"; do
+  assert "x2: the ${guard%%:*} guard names the stage and says what to do on it" "$dir/tasks.yaml" "$defs_render"'
+    "'"${guard%%:*}"'" as $kind | "'"${guard#*:}"' Freight" as $one
+    | [render[] | select(.as == "need-\($kind)-freight") | .config.message]
+    | same(["${{ ctx.stage }} has no \($kind) Freight yet. Nothing is broken, and this promotion did nothing. "
+        + "${{ ctx.stage == \u0027prod-approval\u0027"
+        + " ? \u0027To continue, promote \($one) to prod-approval by hand. The Freight of this promotion is remembered and goes with it. No Jira issue was opened.\u0027"
+        + " : \u0027Wait: Kargo normally promotes \($kind) Freight to \u0027 + ctx.stage + \u0027 by itself."
+        + " If no such promotion appears, promote \($one) to \u0027 + ctx.stage + \u0027 by hand.\u0027"
+        + " + (ctx.stage startsWith \u0027prod-\u0027 ? \u0027 It must first be approved in prod-approval.\u0027 : \u0027\u0027) }}"])'
+done
+# A new branch has no deploy.yaml. The empty template must be there first, or prev
+# shows red on every first release. ./out must stay as it is: it is committed.
+assert "x3: prev reads the old pin from ./prev, over the empty template, before ./out is cleared" "$dir/tasks.yaml" "$defs_render"'
+  render | .[(map(.uses) | rindex("git-clone")) + 1 : (map(.uses) | index("git-clear")) + 1]
+  | map([.uses, .config.inPath, .config.outPath, .config.path, .continueOnError])
+  | same([["copy", "./platform/apps/deploy-anywhere-vm/env/${{ vars.stage }}/deploy.yaml", "./prev/deploy.yaml", null, null],
+      ["copy", "./out", "./prev", null, null],
+      ["yaml-parse", null, null, "./prev/deploy.yaml", true],
+      ["git-clear", null, null, "./out", null]])'
 }
 
 # --- r: the README ---
@@ -417,7 +455,7 @@ for short in dev qa prod-east prod-west; do
 done
 has 'r2: "Start and stop" says to promote wake first' "$start_text" 'Promote `wake` before every demo'
 count 'r2: "Start and stop" has eight items' "$(items "Start and stop")" 8
-count 'r3: "Known limits" has eight items' "$(items "Known limits")" 8
+count 'r3: "Known limits" has ten items' "$(items "Known limits")" 10
 count 'r4: "Pre-demo checklist" has three items' "$(items "Pre-demo checklist")" 3
 has 'r4: the first check is wake, 15 minutes ahead' \
   "$(section "Pre-demo checklist" | awk '/^([0-9]+\.|[-*]) /{n++} n == 1' | tr -s '[:space:]' ' ')" '`wake`' '15 minutes'
@@ -437,8 +475,14 @@ has "r9: README says where both prods run" "$readme_text" \
 hasnt "r9: README has no PR step" "$readme" "open the pr" "merge the pr"
 count "r9: README does not name the removed stage uat" "$(grep -ciw uat "$readme")" 0
 has 'r9: "Known limits" covers the first release, failures and rollbacks' "$limits_text" \
-  "only that second promotion opens an issue" "are approved separately" "A failed prod promotion is not retried" \
+  "has no app Freight yet" "Nothing is broken" "On prod-approval, promote the missing kind by hand" \
+  "On the other stages, wait" "Only that second promotion opens an issue" "are approved separately" "A failed prod promotion is not retried" \
   "from the last render of prod-east only" "Promote the older Freight to each prod by hand" "Resume auto-promotion"
+has 'r10: "Known limits" covers the comment on a rejected issue and the second issue' "$limits_text" \
+  'its "Deployed" comment lands on the rejected issue' "opens another issue, which needs its own approval"
+has "r10: README says that every stage has been deployed live" "$readme_text" \
+  "prod-approval, prod-east and prod-west have been deployed live" "this page gives no measured times"
+hasnt "r10: README calls no first promotion an error" "$readme" "not been deployed yet" "can error" "one errors"
 has "r8: README shows how to name Freight" "$readme_text" '`<n>-<color>`' '`bad-<n>-<color>`' \
   "kargo update freight --project deploy-anywhere-vm --old-alias <current> --new-alias 2-blue"
 hasnt "r7: README never says that wake recreates a stage" "$readme" 'wake` recreates' "recreates every stage"

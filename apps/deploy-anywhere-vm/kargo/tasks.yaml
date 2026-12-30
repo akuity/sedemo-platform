@@ -9,6 +9,7 @@
 #   ./out       rendered/deploy-anywhere-vm/<stage>     (output: rollouts-demo.env, deploy.yaml)
 #   ./app       sedemo-monorepo @ Freight    (vm-app/config-chart)
 #   ./infra     sedemo-vm-infra @ Freight    (aws/images/base.json)
+#   ./prev      scratch copy of ./out as it was  (deploy.yaml)
 #
 # Outputs (via compose-output, read by the Stage as outputs.<task alias>.*):
 #   commit    HEAD of ./out after the commit step
@@ -40,6 +41,31 @@ spec:
   - name: artifactRepo
     value: ghcr.io/akuity/sedemo-monorepo-rollouts-app
   steps:
+  # A render needs Freight of both kinds, and the first promotion into a stage
+  # brings only one. Stop here, before any clone, and say what to do next.
+  # commitFrom returns nil when the stage holds no such Freight. Do not read .ID
+  # here: that is an error on nil.
+  # ctx.stage, not vars.stage: prod-approval renders another stage's config.
+  - uses: fail
+    as: need-app-freight
+    if: ${{ success() && (commitFrom(vars.appRepo, warehouse("app")) == nil) }}
+    config:
+      message: >-
+        ${{ ctx.stage }} has no app Freight yet. Nothing is broken, and this
+        promotion did nothing. ${{ ctx.stage == 'prod-approval'
+        ? 'To continue, promote an app Freight to prod-approval by hand. The Freight of this promotion is remembered and goes with it. No Jira issue was opened.'
+        : 'Wait: Kargo normally promotes app Freight to ' + ctx.stage + ' by itself. If no such promotion appears, promote an app Freight to ' + ctx.stage + ' by hand.'
+        + (ctx.stage startsWith 'prod-' ? ' It must first be approved in prod-approval.' : '') }}
+  - uses: fail
+    as: need-base-image-freight
+    if: ${{ success() && (commitFrom(vars.infraRepo, warehouse("base-image")) == nil) }}
+    config:
+      message: >-
+        ${{ ctx.stage }} has no base-image Freight yet. Nothing is broken, and this
+        promotion did nothing. ${{ ctx.stage == 'prod-approval'
+        ? 'To continue, promote a base-image Freight to prod-approval by hand. The Freight of this promotion is remembered and goes with it. No Jira issue was opened.'
+        : 'Wait: Kargo normally promotes base-image Freight to ' + ctx.stage + ' by itself. If no such promotion appears, promote a base-image Freight to ' + ctx.stage + ' by hand.'
+        + (ctx.stage startsWith 'prod-' ? ' It must first be approved in prod-approval.' : '') }}
   - uses: git-clone
     config:
       repoURL: ${{ vars.platformRepo }}
@@ -68,13 +94,24 @@ spec:
       - commit: ${{ commitFrom(vars.infraRepo, warehouse("base-image")).ID }}
         path: ./infra
   # What this stage runs now, read from the last rendered deploy pin before it
-  # is replaced. Used for the release diff in the change ticket. A brand
-  # new stage has no deploy.yaml yet, so this step may fail harmlessly.
+  # is replaced. Used for the release diff in the change ticket. A brand new
+  # stage has no deploy.yaml yet: ./prev then keeps the empty template, so every
+  # value is '' and no step fails. ./prev is scratch and is never committed.
+  - uses: copy
+    config:
+      inPath: ./platform/apps/deploy-anywhere-vm/env/${{ vars.stage }}/deploy.yaml
+      outPath: ./prev/deploy.yaml
+  - uses: copy
+    config:
+      inPath: ./out
+      outPath: ./prev
+  # continueOnError: a damaged deploy.yaml shows red here, but must not block the
+  # release that replaces it.
   - uses: yaml-parse
     as: prev
     continueOnError: true
     config:
-      path: ./out/deploy.yaml
+      path: ./prev/deploy.yaml
       outputs:
       - name: appVersion
         fromExpression: app_version ?? ''
