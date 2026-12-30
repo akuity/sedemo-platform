@@ -442,12 +442,16 @@ spec:
     sources:
       stages:
       - prod-approval
+      autoPromotionOptions:
+        selectionPolicy: MatchUpstream
   - origin:
       kind: Warehouse
       name: base-image
     sources:
       stages:
       - prod-approval
+      autoPromotionOptions:
+        selectionPolicy: MatchUpstream
   verification:
     analysisTemplates:
     - name: vm-health
@@ -507,12 +511,16 @@ spec:
     sources:
       stages:
       - prod-approval
+      autoPromotionOptions:
+        selectionPolicy: MatchUpstream
   - origin:
       kind: Warehouse
       name: base-image
     sources:
       stages:
       - prod-approval
+      autoPromotionOptions:
+        selectionPolicy: MatchUpstream
   verification:
     analysisTemplates:
     - name: vm-health
