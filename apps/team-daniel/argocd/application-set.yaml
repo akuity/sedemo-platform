@@ -4,6 +4,7 @@ metadata:
   name: team-daniel
   namespace: argocd
 spec:
+  # Kargo pins targetRevision on each promotion; don't reset it.
   ignoreApplicationDifferences:
   - jsonPointers:
     - /spec/source/targetRevision
@@ -40,8 +41,7 @@ spec:
         syncOptions:
         - CreateNamespace=true
 ---
-# Mock QE suite runner backing the `staging` QE gate. Not promoted by Kargo — it is
-# fixed demo infrastructure, so it syncs straight from main.
+# Mock QE runner for the staging gate. Synced from main, not promoted by Kargo.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

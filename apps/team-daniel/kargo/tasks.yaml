@@ -1,7 +1,8 @@
+# Apply the Freight to this stage's env files in ./out. Nothing is committed yet.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: PromotionTask
 metadata:
-  name: promote-guestbook
+  name: update-env
   namespace: team-daniel
   annotations:
     argocd.argoproj.io/sync-wave: "2"
@@ -12,71 +13,39 @@ spec:
   - name: imageRepo
     value: ghcr.io/akuity/guestbook
   steps:
-  - if: ${{ ctx.targetFreight.origin.name == "guestbook" || ctx.targetFreight.origin.name == "features" }}
-    uses: git-clone
+  - uses: git-clone
     config:
       repoURL: ${{ vars.gitRepo }}
       checkout:
       - branch: main
         path: ./out
-  - if: ${{ ctx.targetFreight.origin.name == "guestbook" }}
+  # A custom `if` replaces the default success() check, so include it.
+  - if: ${{ success() && ctx.targetFreight.origin.name == "guestbook" }}
     uses: yaml-update
-    as: update-image
     config:
       path: ./out/apps/team-daniel/env/${{ ctx.stage }}/image.yaml
       updates:
       - key: image.tag
         value: ${{ imageFrom(vars.imageRepo).Tag }}
-  - if: ${{ ctx.targetFreight.origin.name == "features" }}
+  - if: ${{ success() && ctx.targetFreight.origin.name == "features" }}
     uses: git-clone
     config:
       repoURL: ${{ vars.gitRepo }}
       checkout:
-      - branch: main
+      - commit: ${{ commitFrom(vars.gitRepo, warehouse("features")).ID }}
         path: ./features
-  - if: ${{ ctx.targetFreight.origin.name == "features" }}
+  - if: ${{ success() && ctx.targetFreight.origin.name == "features" }}
     uses: copy
     config:
       inPath: ./features/apps/team-daniel/base/feature-flags.yaml
       outPath: ./out/apps/team-daniel/env/${{ ctx.stage }}/feature-flags.yaml
-  # alias "commit" captures the SHA so argocd-update can reference it via task.outputs
-  - if: ${{ ctx.targetFreight.origin.name == "guestbook" || ctx.targetFreight.origin.name == "features" }}
-    uses: git-commit
-    as: commit
-    config:
-      path: ./out
-      message: "${{ ctx.stage }}: promote ${{ ctx.targetFreight.origin.name }}"
-  - if: ${{ ctx.targetFreight.origin.name == "guestbook" || ctx.targetFreight.origin.name == "features" }}
-    uses: git-push
-    config:
-      path: ./out
-      targetBranch: main
-  # pins the ArgoCD Application's targetRevision to the exact commit SHA produced above;
-  # desiredRevision tells Kargo what revision to expect when health-checking this stage,
-  # updateTargetRevision writes that SHA into the Application so it stops tracking HEAD
-  - if: ${{ ctx.targetFreight.origin.name == "guestbook" || ctx.targetFreight.origin.name == "features" }}
-    uses: argocd-update
-    config:
-      apps:
-      - name: team-daniel-${{ ctx.stage }}
-        sources:
-        - repoURL: ${{ vars.gitRepo }}
-          desiredRevision: ${{ task.outputs['commit'].commit }}
-          updateTargetRevision: true
-  # config-* freights carry no git changes, so no commit SHA exists; just trigger a sync
-  - if: ${{ ctx.targetFreight.origin.name != "guestbook" && ctx.targetFreight.origin.name != "features" }}
-    uses: argocd-update
-    config:
-      apps:
-      - name: team-daniel-${{ ctx.stage }}
-        sources:
-        - repoURL: ${{ vars.gitRepo }}
-
+  # config-* Freight needs no edit: the change is already on main.
 ---
+# Push ./out to main and pin the Argo CD app to that commit.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: PromotionTask
 metadata:
-  name: pr-promote-prod-canary
+  name: publish
   namespace: team-daniel
   annotations:
     argocd.argoproj.io/sync-wave: "2"
@@ -84,67 +53,76 @@ spec:
   vars:
   - name: gitRepo
     value: https://github.com/akuity/sedemo-platform
-  - name: imageRepo
-    value: ghcr.io/akuity/guestbook
-  - name: freightOrigin
-    value: ""
   steps:
-  - if: ${{ vars.freightOrigin == "guestbook" }}
-    uses: yaml-update
-    config:
-      path: ./out/apps/team-daniel/env/prod-canary/image.yaml
-      updates:
-      - key: image.tag
-        value: ${{ imageFrom(vars.imageRepo).Tag }}
-  - if: ${{ vars.freightOrigin == "features" }}
-    uses: git-clone
-    config:
-      repoURL: ${{ vars.gitRepo }}
-      checkout:
-      - branch: main
-        path: ./features
-  - if: ${{ vars.freightOrigin == "features" }}
-    uses: copy
-    config:
-      inPath: ./features/apps/team-daniel/base/feature-flags.yaml
-      outPath: ./out/apps/team-daniel/env/prod-canary/feature-flags.yaml
-  - if: ${{ vars.freightOrigin == "guestbook" }}
-    uses: git-commit
+  - uses: git-commit
     config:
       path: ./out
-      message: "prod-canary: deploy guestbook ${{ imageFrom(vars.imageRepo).Tag }}"
-  - if: ${{ vars.freightOrigin == "features" }}
-    uses: git-commit
-    config:
-      path: ./out
-      message: "prod-canary: update feature flags"
-  - if: ${{ vars.freightOrigin == "guestbook" || vars.freightOrigin == "features" }}
-    uses: git-push
+      message: "${{ ctx.stage }}: promote ${{ ctx.targetFreight.origin.name }}"
+  - uses: git-push
     as: push
+    retry:
+      errorThreshold: 3
+    config:
+      path: ./out
+      targetBranch: main
+  - uses: argocd-update
+    config:
+      apps:
+      - name: team-daniel-${{ ctx.stage }}
+        sources:
+        - repoURL: ${{ vars.gitRepo }}
+          desiredRevision: ${{ task.outputs.push.commit }}
+          updateTargetRevision: true
+---
+# Same as publish, but through a PR that a human merges.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: publish-pr
+  namespace: team-daniel
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  vars:
+  - name: gitRepo
+    value: https://github.com/akuity/sedemo-platform
+  steps:
+  - uses: git-commit
+    config:
+      path: ./out
+      message: "${{ ctx.stage }}: promote ${{ ctx.targetFreight.origin.name }}"
+  - uses: git-push
+    as: push
+    retry:
+      errorThreshold: 3
     config:
       path: ./out
       generateTargetBranch: true
-  - if: ${{ vars.freightOrigin == "guestbook" || vars.freightOrigin == "features" }}
-    uses: git-open-pr
+  # Skipped when there is nothing to merge, e.g. config-* Freight.
+  - uses: git-open-pr
     as: open-pr
     config:
       repoURL: ${{ vars.gitRepo }}
       sourceBranch: ${{ task.outputs.push.branch }}
       targetBranch: main
-      description: "${{ vars.freightOrigin == 'guestbook' ? 'Canary deploy: guestbook ' + imageFrom(vars.imageRepo).Tag + ' to prod-canary. Rollout strategy: 20% traffic for 1 min, then 100%.' : 'Feature flags update: promoting latest feature-flags.yaml to prod-canary.' }}"
-  - if: ${{ status('open-pr') != 'Skipped' }}
+      description: "Promotes ${{ ctx.targetFreight.origin.name }} Freight `${{ ctx.targetFreight.alias }}` to ${{ ctx.stage }}. Rollout: 20% for 1 min, then 100%."
+  - if: ${{ success() && status('open-pr') != 'Skipped' }}
     uses: git-wait-for-pr
+    as: wait-for-pr
     config:
       repoURL: ${{ vars.gitRepo }}
       prNumber: ${{ task.outputs['open-pr'].pr.id }}
-
+  - uses: argocd-update
+    config:
+      apps:
+      - name: team-daniel-${{ ctx.stage }}
+        sources:
+        - repoURL: ${{ vars.gitRepo }}
+          desiredRevision: ${{ task.outputs['wait-for-pr']?.commit ?? task.outputs.push.commit }}
+          updateTargetRevision: true
 ---
-# Trigger an external QE suite and block the promotion on its result.
-#
-# Deliberately built from generic `http` steps rather than a vendor-specific step type:
-# Kargo orchestrates any system reachable over HTTP, including ones that have nothing to
-# do with Kubernetes. The demo target is the mock Jenkins in apps/team-daniel/qe-mock/;
-# repointing `qeBaseURL` and `qeJob` at a real Jenkins is the only change required.
+# Run an external QE suite and wait for its result, using only `http` steps.
+# Targets the mock in ../qe-mock; point the vars at a real Jenkins to swap it.
 apiVersion: kargo.akuity.io/v1alpha1
 kind: PromotionTask
 metadata:
@@ -161,29 +139,36 @@ spec:
   - name: imageRepo
     value: ghcr.io/akuity/guestbook
   steps:
-  # Queue the job. Jenkins answers 201 on a successful enqueue; anything else fails the
-  # promotion here rather than letting unverified freight move on.
   - uses: http
     as: qe-trigger
     config:
       method: POST
-      url: ${{ vars.qeBaseURL }}/job/${{ vars.qeJob }}/buildWithParameters?environment=${{ ctx.stage }}&version=${{ imageFrom(vars.imageRepo).Tag }}
+      url: ${{ vars.qeBaseURL }}/job/${{ vars.qeJob }}/buildWithParameters
+      queryParams:
+      - name: environment
+        value: ${{ ctx.stage }}
+      - name: version
+        value: ${{ imageFrom(vars.imageRepo).Tag }}
       successExpression: response.status == 201
+      failureExpression: response.status != 201
       outputs:
       - name: buildNumber
         fromExpression: response.body.number
-  # Poll until the build stops running. Neither expression matching leaves the step in
-  # Running, so Kargo re-runs it on the next interval — the promotion sits on this gate
-  # until QE actually reports back.
+      # Shown as a link in the Kargo UI. Keep the keys unquoted: Kargo would
+      # parse valid JSON into a list, and this field must be a string.
+      - name: links
+        fromExpression: '[{url: "${{ vars.qeBaseURL }}", label: "QE suite"}]'
+  # Polls until the build finishes.
   - uses: http
     as: qe-wait
     retry:
       timeout: 15m
     config:
-      method: GET
       url: ${{ vars.qeBaseURL }}/job/${{ vars.qeJob }}/${{ task.outputs['qe-trigger'].buildNumber }}/api/json
-      successExpression: response.status == 200 && response.body.building == false && response.body.result == "SUCCESS"
-      failureExpression: response.status == 200 && response.body.building == false && response.body.result != "SUCCESS"
+      pollInterval: 10s
+      successExpression: response.status == 200 && !response.body.building && response.body.result == "SUCCESS"
+      failureExpression: response.status == 200 && !response.body.building && response.body.result != "SUCCESS"
+      errorExpression: '"QE build #" + string(response.body.number) + " finished with " + response.body.result'
       outputs:
       - name: result
         fromExpression: response.body.result
