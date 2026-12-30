@@ -1,0 +1,77 @@
+---
+# Source: deploy/templates/namespace.yaml
+# Deployed with the app, so closing a PR deletes its namespace too.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demo-ephemeral-pr-188
+---
+# Source: deploy/templates/service.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: gatekeeper-svc
+spec:
+  ports:
+  - port: 80
+    targetPort: 80
+  selector:
+    app: gatekeeper-app
+---
+# Source: deploy/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gatekeeper-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gatekeeper-app
+  template:
+    metadata:
+      labels:
+        app: gatekeeper-app
+    spec:
+      containers:
+        - image: "ghcr.io/akuity/sedemo-monorepo-gatekeeper-app:pr-188-1dae2bd10ff5c1959aa470c65fe4a43ee003a31c"
+          name: gatekeeper-app
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /version.json
+              port: 80
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+  revisionHistoryLimit: 3
+---
+# Source: deploy/templates/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gatekeeper-ingress
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    # Kargo checks new versions over HTTP, so it doesn't wait for the certificate.
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts:
+    - demo-ephemeral-pr-188.akpdemoapps.link
+    secretName: gatekeeper-tls
+  rules:
+  - host: demo-ephemeral-pr-188.akpdemoapps.link
+    http:
+      paths:
+      - pathType: Prefix
+        path: /
+        backend:
+          service:
+            name: gatekeeper-svc
+            port:
+              number: 80
