@@ -17,7 +17,7 @@ dev-eu ─┘    (approval)  │                ├→ prod-us-east-customer-b  
 prod-eu-west-customer-e                                                pinned version
 ```
 
-- **Automatic:** both dev stages, `staging`, `uat-customer-c`, `prod-us-east`, and `prod-eu-west` two minutes after it.
+- **Automatic:** both dev stages, `staging`, `uat-customer-c`, `prod-us-east`, and `prod-eu-west` two to seven minutes after it.
 - **By hand:** `qa` and every prod stage named after a customer.
 
 Everything runs **0 replicas**, so there is no page to open. Show Kargo, Argo CD and Git.
@@ -49,11 +49,11 @@ featureFlags:
   newRiskEngine: false
 ```
 
-New Freight appears and goes to both dev regions and `staging`. In Argo CD, every customer's ConfigMap in those stages has the setting. Prod doesn't yet: config is promoted the same way as an image.
+Click **Refresh** on the `demo-downstream` Warehouse in Kargo, or wait up to five minutes. New Freight appears and goes to both dev regions and `staging`. In Argo CD, every customer's ConfigMap in those stages has the setting. Prod doesn't yet: config is promoted the same way as an image.
 
 ### 2. One approval, two regions
 
-Promote the Freight to `qa`. `prod-us-east` follows by itself, then `prod-eu-west` two minutes later. `uat-customer-c` starts at the same time.
+Promote the Freight to `qa`. `prod-us-east` follows by itself, and `uat-customer-c` starts at the same time. `prod-eu-west` waits at least two minutes, and can take up to seven because Kargo rechecks waiting stages every five. Click **Refresh** on the stage to skip that part of the wait.
 
 ### 3. Customers with their own timing
 
@@ -92,16 +92,11 @@ Argo CD creates the app, which shows an error until `dev-us` promotes the new co
 
 ## Reset
 
-- Delete both `customer-f` files, commit and push. Then delete what it left in the cluster:
-
-  ```sh
-  kubectl -n demo-downstream-dev delete deploy,svc,cm customer-f-us-east customer-f-us-east-config --ignore-not-found
-  ```
-
-- Remove any setting you added to `config/base/values.yaml`.
+Delete both `customer-f` files, remove any setting you added to `config/base/values.yaml`, then commit and push. Argo CD deletes the customer's resources. `dev-us` shows Unknown until it promotes the change.
 
 ## Known limitations
 
+- **Promote only `qa` and the customer stages by hand.** Promoting any other Freight to an automatic stage pauses its automatic promotions. To resume them, promote the Freight Kargo would have picked: the one its upstream stage is running.
 - Git shows config and version changes per stage, not the final manifests for each customer. Use the Argo CD diff for those.
 - Changes in `config/instances/` apply straight away, without a promotion.
 - Customer E's config changes skip `dev` and `staging`, so its stage is promoted by hand.
