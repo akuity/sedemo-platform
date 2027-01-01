@@ -1,0 +1,103 @@
+# controls-record: the last control before a prod Stage deploys. Stops a release
+# nobody approved, and keeps the evidence of a normal release on the Freight.
+# If anything in the promotion failed before this point, it records an audit
+# event that the release was blocked.
+# Call it before the first deploy step, so a failed deploy isn't recorded as a
+# blocked release.
+# An emergency gets its own record from controls-break-glass.
+# Outputs: none.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ClusterPromotionTask
+metadata:
+  name: controls-record
+spec:
+  vars:
+  - name: releaseType
+  # From the gate: who approved. none, empty or missing means nobody did.
+  - name: approvedBy
+  # From controls-break-glass: who authorized an emergency. none, empty or missing
+  # means nobody did.
+  - name: authorizedBy
+  # From the gate: the change number or ticket key.
+  - name: change
+    value: none
+  # From controls-checks: the checks that passed, and how many CI check runs.
+  - name: checksPassed
+    value: none
+  - name: ciCheckRuns
+    value: none
+  # The note from controls-release-form.
+  - name: note
+    value: none
+  steps:
+  # Also stops an emergency on a Stage that doesn't call controls-break-glass,
+  # and a mistyped releaseType. Kargo only checks that a required var has some
+  # text, so a value that turns out null, empty or blank is caught here.
+  # The texts null and <nil> are what quote() and string() make of a missing
+  # value, so they count as nobody too.
+  - uses: fail
+    as: require-approval
+    if: >-
+      ${{ success() && ((vars.releaseType == 'normal'
+      && trim(string(vars.approvedBy ?? 'none')) in ['', 'none', 'null', '<nil>'])
+      || (vars.releaseType == 'emergency'
+      && trim(string(vars.authorizedBy ?? 'none')) in ['', 'none', 'null', '<nil>'])
+      || vars.releaseType not in ['normal', 'emergency']) }}
+    config:
+      message: >-
+        This release may not deploy. A normal release must be approved
+        (approvedBy from a gate task). An emergency must be authorized
+        (authorizedBy from controls-break-glass). releaseType must be normal or
+        emergency.
+
+  # The evidence on the Freight, shown in the Kargo UI. The quote marks keep
+  # the note exactly as typed; quote() would add escapes.
+  - uses: set-metadata
+    as: evidence
+    if: ${{ success() && vars.releaseType == 'normal' }}
+    config:
+      updates:
+      - kind: Freight
+        name: ${{ ctx.targetFreight.name }}
+        values:
+          prod-release: normal
+          prod-promotion: ${{ ctx.promotion }}
+          prod-checks-passed: ${{ quote(vars.checksPassed) }}
+          prod-promoted-by: ${{ ctx.meta.promotion.actor }}
+          prod-note: ${{ '"' + string(vars.note) + '"' }}
+          prod-approved-by: ${{ quote(vars.approvedBy) }}
+
+  # Separate steps, because set-metadata can't leave a key out when there is no
+  # change or no CI check.
+  - uses: set-metadata
+    as: evidence-change
+    if: ${{ success() && vars.releaseType == 'normal' && trim(string(vars.change ?? 'none')) not in ['', 'none', 'null', '<nil>'] }}
+    config:
+      updates:
+      - kind: Freight
+        name: ${{ ctx.targetFreight.name }}
+        values:
+          prod-change: ${{ quote(vars.change) }}
+  - uses: set-metadata
+    as: evidence-ci
+    if: ${{ success() && vars.releaseType == 'normal' && trim(string(vars.ciCheckRuns ?? 'none')) not in ['', 'none', 'null', '<nil>'] }}
+    config:
+      updates:
+      - kind: Freight
+        name: ${{ ctx.targetFreight.name }}
+        values:
+          prod-ci-check-runs: ${{ quote(vars.ciCheckRuns) }}
+
+  # failure() covers the whole promotion: a failed check, a rejected approval or
+  # the step above that stops a release nobody approved.
+  - uses: record-audit-event
+    as: audit-blocked
+    if: ${{ failure() }}
+    retry:
+      errorThreshold: 3
+    config:
+      type: prod-release-blocked
+      message: >-
+        Prod release of Freight ${{ ctx.targetFreight.alias }} was stopped: a
+        prod control failed or an approval was rejected. See promotion
+        ${{ ctx.promotion }} for the step that stopped it.

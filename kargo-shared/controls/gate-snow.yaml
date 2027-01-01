@@ -1,0 +1,84 @@
+# gate-snow: change gate for a prod Stage. Raises a ServiceNow change request
+# and waits until it is approved (state Implement). Approvers act in ServiceNow.
+# Swaps with gate-approval and gate-jira: same outputs.
+# Runs only for normal releases; an emergency uses controls-break-glass.
+# Outputs: approvedBy (always ServiceNow) and change (the change number).
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ClusterPromotionTask
+metadata:
+  name: gate-snow
+spec:
+  vars:
+  # Title of the change request.
+  - name: summary
+  - name: releaseType
+    value: normal
+  # What the release changes, for the description of the change request.
+  - name: note
+    value: none
+  # For the audit message: the passed output of controls-checks.
+  - name: checksPassed
+    value: none
+  # Shared secret with the ServiceNow credentials.
+  - name: secretName
+    value: kargo-step-snow
+  steps:
+  # A mistyped releaseType stops the promotion; it never skips the gate.
+  - uses: fail
+    as: validate
+    if: ${{ success() && vars.releaseType not in ['normal', 'emergency'] }}
+    config:
+      message: gate-snow has a bad setting. releaseType must be normal or emergency.
+
+  # A new change request on every promotion, so an old approval is never reused.
+  - uses: snow-create
+    as: change-request
+    if: ${{ success() && vars.releaseType == 'normal' }}
+    config:
+      credentials:
+        sharedSecretName: ${{ vars.secretName }}
+        type: basic
+      tableName: change_request
+      template:
+        type: normal
+      parameters:
+        short_description: ${{ vars.summary }}
+        description: "${{ vars.note == 'none' ? 'Prod release' : vars.note }} (Kargo promotion ${{ ctx.promotion }})"
+        implementation_plan: https://kargo.akpdemoapps.link/project/${{ ctx.project }}/promotion/${{ ctx.promotion }}
+        impact: "3"
+        urgency: "3"
+
+  # state=-1 is Implement. Can take days; it gives up after 20 ServiceNow
+  # errors in total, and a good poll does not reset the count.
+  # Finding another state isn't an error.
+  - uses: snow-wait-for-condition
+    as: change-approved
+    if: ${{ success() && vars.releaseType == 'normal' }}
+    retry:
+      errorThreshold: 20
+    config:
+      credentials:
+        sharedSecretName: ${{ vars.secretName }}
+        type: basic
+      tableName: change_request
+      ticketId: ${{ task.outputs['change-request'].sys_id }}
+      condition: state=-1
+
+  - uses: record-audit-event
+    as: audit-approved
+    if: ${{ success() && vars.releaseType == 'normal' }}
+    retry:
+      errorThreshold: 3
+    config:
+      type: approved
+      message: >-
+        Prod release of Freight ${{ ctx.targetFreight.alias }} approved through
+        change ${{ task.outputs['change-request'].number }}.
+        Checks passed: ${{ vars.checksPassed }}.
+
+  - uses: compose-output
+    as: output
+    if: ${{ success() && vars.releaseType == 'normal' }}
+    config:
+      approvedBy: ServiceNow
+      change: ${{ task.outputs['change-request'].number }}

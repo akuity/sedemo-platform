@@ -1,0 +1,56 @@
+# controls-release-form: the first control of a prod Stage. Someone who may
+# release to prod says what kind of release this is (normal or emergency) and
+# why. The promotion waits for the answer.
+# Outputs: type (normal or emergency), note and requestedBy (who answered).
+apiVersion: kargo.akuity.io/v1alpha1
+kind: ClusterPromotionTask
+metadata:
+  name: controls-release-form
+spec:
+  vars:
+  - name: imageRepo
+  # The two groups that may answer, as they appear in the user's groups claim.
+  - name: releaserGroup
+  - name: breakGlassGroup
+  steps:
+  - uses: get-user-input
+    as: release-type
+    config:
+      responders:
+      - claim: groups
+        value: ${{ vars.releaserGroup }}
+      - claim: groups
+        value: ${{ vars.breakGlassGroup }}
+      display: >-
+        Prod release of Freight ${{ ctx.targetFreight.alias }}
+        (${{ imageFrom(vars.imageRepo).Tag }}). Choose "normal" for the usual
+        checks and change approval. Choose "emergency" only to break glass:
+        the checks still run but don't block, someone in the break-glass group
+        must authorize it, and it is recorded for review.
+      schema:
+        type: object
+        additionalProperties: false
+        required:
+        - type
+        - note
+        properties:
+          type:
+            type: string
+            title: Release type
+            enum:
+            - normal
+            - emergency
+            default: normal
+          note:
+            type: string
+            title: Note
+            description: What this release changes, or for an emergency, why the controls must be bypassed.
+            minLength: 3
+
+  # The quote marks keep the note exactly as typed; quote() would add escapes.
+  - uses: compose-output
+    as: output
+    config:
+      type: ${{ task.outputs['release-type'].values.type }}
+      note: ${{ '"' + string(task.outputs['release-type'].values.note) + '"' }}
+      requestedBy: ${{ task.outputs['release-type'].respondedBy }}
